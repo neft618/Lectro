@@ -1,0 +1,1 @@
+"""Lectro test suite."""

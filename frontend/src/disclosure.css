@@ -1,0 +1,48 @@
+.lectroDisclosure {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 160ms ease-in-out, opacity 120ms ease-out;
+}
+
+.lectroDisclosure[data-expanded='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition-duration: 210ms, 155ms;
+}
+
+.lectroDisclosure__clip {
+  min-height: 0;
+  overflow: hidden;
+  display: flow-root;
+}
+
+.lectroQuestionToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 0;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+}
+
+.lessonMain > .expandIcon,
+.readingHead > svg:last-child,
+.lectroQuestionToggle > svg {
+  transition: transform 170ms ease-out;
+}
+
+.lectroQuestionToggle[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lectroDisclosure,
+  .lessonMain > .expandIcon,
+  .readingHead > svg:last-child,
+  .lectroQuestionToggle > svg {
+    transition: none !important;
+  }
+}

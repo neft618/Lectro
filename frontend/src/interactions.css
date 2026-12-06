@@ -1,0 +1,93 @@
+/* Keep touch, keyboard and pointer states visible even with motion turned off. */
+.selectWrap:focus-within select {
+  border-color: #387a31;
+}
+
+.selectWrap select:open + svg {
+  rotate: 180deg;
+}
+
+.toast[aria-hidden='true'] {
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .resourceLinks a:hover,
+  .deadlineRow > a:hover,
+  .attend button:enabled:not(.on):hover {
+    border-color: #73856e;
+    background-color: #e4ebde;
+  }
+
+  .selectWrap select:enabled:hover {
+    border-color: #73856e;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --control-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  :is(.heroButton, .solidButton, .heroSecondary, .textAction, .weekControls button,
+    .attend button, .resourceLinks a, .deadlineRow > a, .toast button, .selectWrap select) {
+    transition:
+      scale 150ms var(--control-ease),
+      border-color 130ms ease,
+      background-color 130ms ease,
+      color 130ms ease;
+  }
+
+  :is(.heroButton, .solidButton, .heroSecondary, .textAction, .weekControls button,
+    .attend button, .resourceLinks a, .deadlineRow > a, .toast button):not(:disabled):active {
+    scale: 0.97;
+    transition-duration: 65ms;
+  }
+
+  :is(.heroActions, .textAction, .resourceLinks, .folderLink, .deadlineRow > a,
+    .weekControls, .foot button, .lx-metrics__back) svg {
+    transition: translate 160ms var(--control-ease);
+  }
+
+  .selectWrap > svg {
+    transition: rotate 150ms var(--control-ease);
+  }
+
+  .savedTick path,
+  .completed .lucide-check path {
+    stroke-dasharray: 26;
+    animation: draw-saved-tick 200ms var(--control-ease) both;
+  }
+
+  @keyframes draw-saved-tick {
+    from { stroke-dashoffset: 26; }
+    to { stroke-dashoffset: 0; }
+  }
+
+  .innerPage > .pageHead,
+  .lx-metrics__head {
+    animation: section-heading-in 150ms var(--control-ease);
+  }
+
+  @keyframes section-heading-in {
+    from { opacity: 0.72; translate: 0 3px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  :is(.resourceLinks a, .folderLink, .deadlineRow > a, .foot button):hover svg,
+  .heroActions a:hover svg {
+    translate: 2px -2px;
+  }
+
+  :is(.textAction, .heroActions button):hover svg,
+  .weekControls button:last-child:hover svg {
+    translate: 2px 0;
+  }
+
+  .weekControls button:first-child:hover svg,
+  .lx-metrics__back:hover svg {
+    translate: -2px 0;
+  }
+}

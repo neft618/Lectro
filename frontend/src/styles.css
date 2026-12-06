@@ -1,0 +1,1055 @@
+:root {
+  --paper: #f4f4ed;
+  --ink: #172019;
+  --muted: #525d52;
+  --line: #c8cec2;
+  --leaf: #bce6a8;
+  --deep: #122519;
+  --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --sans: Arial, Helvetica, sans-serif;
+  --pad: clamp(20px, 5vw, 84px);
+  font: 16px/1.45 var(--sans);
+  color: var(--ink);
+  background: var(--paper);
+  font-synthesis: none;
+  color-scheme: light;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-width: 300px;
+}
+button,
+a,
+input,
+select {
+  font: inherit;
+}
+button {
+  color: inherit;
+  cursor: pointer;
+}
+button:disabled,
+select:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+button {
+  border: 0;
+  background: none;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+summary:focus-visible {
+  outline: 2px solid #387a31;
+  outline-offset: 3px;
+}
+svg {
+  flex: none;
+}
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+.wrap {
+  width: min(100%, 1440px);
+  padding-inline: var(--pad);
+  margin-inline: auto;
+}
+.utility {
+  background: #121713;
+  color: #ededdf;
+  font: 10px/1.2 var(--mono);
+  letter-spacing: 0.065em;
+}
+.utilityInner {
+  min-height: 27px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.utilityInner > span,
+.utilityInner a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.statusLight {
+  width: 5px;
+  height: 5px;
+  background: var(--leaf);
+  border-radius: 50%;
+}
+.mast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 81px;
+}
+.wordmark {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+}
+.wordmark img {
+  display: block;
+  width: clamp(150px, 14vw, 174px);
+  height: auto;
+}
+.navigation {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.navigation button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 20px;
+  min-height: 37px;
+  padding: 8px 13px;
+  color: var(--muted);
+  font: 12px/1.1 var(--mono);
+}
+.navigation button:hover {
+  background: #e5e9dd;
+  color: var(--ink);
+}
+.navigation .selected {
+  background: var(--ink);
+  color: var(--paper);
+}
+.metricsSurface {
+  background: #15231a;
+  color: #edf1e8;
+}
+.skipLink {
+  position: absolute;
+  z-index: 10;
+  left: -1000px;
+  top: 3px;
+  padding: 10px;
+  background: white;
+}
+.skipLink:focus {
+  left: 10px;
+}
+.hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 74% 84%, #263d2b 0, transparent 58%),
+    linear-gradient(112deg, #15291b, #102015 80%);
+  color: #f5f7ea;
+}
+.hero::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.25;
+  background-image: repeating-linear-gradient(0deg, transparent 0 3px, #0c160e 4px);
+}
+.heroInner {
+  position: relative;
+  min-height: clamp(290px, 26vw, 385px);
+  display: flex;
+  align-items: center;
+  padding-block: 32px;
+}
+.heroCopy {
+  width: 52%;
+  max-width: 680px;
+}
+.heroMeta,
+.smallDate,
+.lessonType,
+.dayLabel > span,
+.railItem time,
+.folderLink small {
+  font: 11px/1.4 var(--mono);
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+}
+.heroMeta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #d0dfc7;
+}
+.heroMeta > span {
+  display: inline-block;
+  width: 25px;
+  height: 1px;
+  background: #a3c48f;
+}
+.hero h1 {
+  font-size: clamp(50px, 5.25vw, 82px);
+  font-weight: 550;
+  line-height: 0.96;
+  letter-spacing: -0.062em;
+  margin: 15px 0 12px;
+}
+.hero p {
+  font-size: clamp(13px, 1.16vw, 17px);
+  color: #ecf0e2;
+  line-height: 1.35;
+  max-width: 490px;
+  text-wrap: pretty;
+}
+.heroButton,
+.solidButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 38px;
+  border-radius: 25px;
+  padding: 8px 16px;
+  font: 600 12px/1.25 var(--mono);
+}
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin-top: 20px;
+}
+.heroSecondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 4px 0;
+  color: #f3f5e9;
+  font: 600 12px/1.3 var(--mono);
+}
+.heroSecondary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.hero p.heroHint {
+  margin-top: 10px;
+  font-size: 12px;
+  color: #d0dfc7;
+}
+.heroButton {
+  background: #f3f5e9;
+  color: #152019;
+}
+.heroButton:hover {
+  background: var(--leaf);
+}
+.solidButton {
+  background: var(--ink);
+  color: var(--paper);
+}
+.orb {
+  z-index: -1;
+  position: absolute;
+  inset: 0 0 0 40%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.orb pre {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%) rotate(-7deg);
+  color: #b4d99e;
+  margin: 0;
+  font: 600 clamp(7px, 0.92vw, 14px) / 0.73 var(--mono);
+  letter-spacing: 0.012em;
+  white-space: pre;
+  text-shadow: 0 0 12px #a5e89332;
+}
+.threadField {
+  position: absolute;
+  inset: 0;
+  opacity: 0.34;
+  mask-image: linear-gradient(90deg, transparent, #000 38%, #000 85%, transparent);
+}
+.content {
+  padding-top: clamp(27px, 3.8vw, 60px);
+  padding-bottom: clamp(38px, 5vw, 80px);
+}
+.scheduleGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.92fr) minmax(245px, 0.86fr);
+  gap: clamp(28px, 5vw, 84px);
+  align-items: start;
+  scroll-margin-top: 14px;
+}
+.sectionHead,
+.dayLabel,
+.railHead,
+.foot,
+.pageHead,
+.readingHead,
+.courseRow,
+.folderLink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.smallDate,
+.dayLabel > span,
+.railItem time,
+.folderLink small {
+  color: var(--muted);
+}
+.weekControls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.weekControls button {
+  min-height: 30px;
+  min-width: 32px;
+  padding: 4px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  font: 11px var(--mono);
+}
+.weekControls button:hover {
+  border-color: var(--ink);
+}
+.scheduleMain h2,
+.subhead {
+  font-size: clamp(27px, 3vw, 45px);
+  font-weight: 550;
+  line-height: 1.1;
+  letter-spacing: -0.055em;
+}
+.scheduleMain h2 {
+  margin: 7px 0 21px;
+}
+.weekStrip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+  padding: 7px 0;
+  gap: 4px;
+}
+.weekStrip button {
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-height: 66px;
+  border-radius: 3px;
+}
+.weekStrip button:hover {
+  background: #e4e9dc;
+}
+.weekStrip button.active {
+  background: var(--ink);
+  color: var(--paper);
+}
+.weekStrip span {
+  font: 10px/1.1 var(--mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.weekStrip strong {
+  font: 500 24px/1.1 var(--mono);
+  letter-spacing: -0.08em;
+}
+.weekStrip i {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+}
+.weekStrip i.hasLessons {
+  background: #72816e;
+}
+.weekStrip .active i.hasLessons {
+  background: var(--leaf);
+}
+.dayLabel {
+  padding: 21px 0 10px;
+}
+.dayLabel h3 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.dayLabel h3::first-letter {
+  text-transform: uppercase;
+}
+.dayLabel > span {
+  font-size: 10px;
+}
+.lessonRow {
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 15px;
+}
+.lessonRow:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.lessonMain {
+  display: grid;
+  grid-template-columns: 61px minmax(0, 1fr) 18px;
+  gap: 14px;
+  align-items: start;
+  text-align: left;
+  width: 100%;
+  padding: 16px 3px 17px 0;
+}
+.lessonTime,
+.lessonName,
+.railItem,
+.deadlineRow time,
+.deadlineRow > div,
+.folderLink > span,
+.readingHead > span:first-child {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.lessonTime strong {
+  font: 600 17px/1.1 var(--mono);
+  letter-spacing: -0.055em;
+}
+.lessonTime small,
+.deadlineRow time small {
+  color: var(--muted);
+  font: 11px/1.4 var(--mono);
+}
+.lessonType {
+  font-size: 10px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.lessonType i {
+  height: 3px;
+  width: 3px;
+  border-radius: 50%;
+  background: #7f8e7c;
+}
+.lessonName strong,
+.deadlineRow > div strong,
+.folderLink strong {
+  font-size: clamp(15px, 1.3vw, 20px);
+  font-weight: 560;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.lessonName small,
+.railItem small,
+.readingHead small,
+.deadlineRow > div small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.expandIcon {
+  margin-top: 4px;
+}
+.opened .expandIcon,
+.flip {
+  transform: rotate(180deg);
+}
+.lessonName .recorded {
+  font: 10px var(--mono);
+  color: #2e632f;
+}
+.lessonJoin {
+  margin: -4px 0 15px 75px;
+}
+.connectionInfo {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.lessonDetail {
+  margin-left: 75px;
+  padding: 0 0 18px;
+}
+.attend {
+  display: grid;
+  gap: 9px;
+}
+.attend > span,
+.muted,
+.intro {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.attend > div,
+.resourceLinks,
+.switcher,
+.demoLine,
+.completed {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.attend button,
+.resourceLinks a,
+.switcher button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  padding: 8px 13px;
+  min-height: 34px;
+  border-radius: 24px;
+  font: 12px/1.25 var(--mono);
+}
+.attend button.on,
+.switcher button[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+.textAction,
+.demoLine a,
+.foot button,
+.completed {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 12px/1.5 var(--mono);
+  padding: 0;
+}
+.emptyPanel {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding-block: 22px;
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.emptyPanel p {
+  color: var(--muted);
+  font-size: 14px;
+}
+.railCard {
+  background: #e9ede2 !important;
+  border: 1px solid #bcc7b8 !important;
+  border-radius: 4px !important;
+  color: var(--ink) !important;
+  padding: clamp(17px, 2vw, 29px) !important;
+}
+.railHead {
+  justify-content: flex-start;
+  gap: 9px;
+  margin-bottom: 12px;
+}
+.railHead h3 {
+  font-size: 19px;
+  font-weight: 560;
+  letter-spacing: -0.04em;
+}
+.railItem {
+  border-top: 1px solid #c1ccbb;
+  padding: 11px 0;
+}
+.railItem time {
+  font-size: 10px;
+  letter-spacing: 0.045em;
+}
+.railItem strong {
+  font-size: 15px;
+  line-height: 1.2;
+  font-weight: 600;
+}
+.rail .textAction {
+  margin-top: 8px;
+}
+.pageHead {
+  border-top: 1px solid var(--ink);
+  padding-top: 22px;
+  margin-bottom: 24px;
+}
+.pageHead h1,
+.feedback h1 {
+  font-size: clamp(38px, 5vw, 78px);
+  font-weight: 550;
+  line-height: 1.02;
+  letter-spacing: -0.065em;
+}
+.innerPage {
+  min-height: 65vh;
+}
+.intro {
+  max-width: 640px;
+  margin: -5px 0 22px;
+}
+.subhead {
+  font-size: clamp(21px, 2.3vw, 30px);
+  margin-bottom: 14px;
+}
+.libraryGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(220px, 0.8fr);
+  gap: clamp(25px, 6vw, 95px);
+}
+.readingList {
+  max-width: 900px;
+}
+.readingCard,
+.courseRow,
+.deadlineRow,
+.folderLink {
+  border-top: 1px solid var(--line);
+}
+.readingCard:last-child,
+.courseRow:last-child,
+.deadlineRow:last-child,
+.folderLink:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.readingHead {
+  width: 100%;
+  padding: 17px 0;
+  text-align: left;
+}
+.readingHead strong {
+  font-size: clamp(17px, 1.9vw, 24px);
+  line-height: 1.25;
+  font-weight: 550;
+  letter-spacing: -0.035em;
+}
+.readContent {
+  padding: 0 0 23px;
+}
+.readContent > .solidButton,
+.completed {
+  margin-top: 16px;
+}
+.materialBody {
+  font-size: 14px;
+  line-height: 1.6;
+}
+.lessonDetail .materialBody {
+  margin-top: 16px;
+}
+.materialBody h4 {
+  margin: 10px 0 4px;
+}
+.materialBody ul,
+.materialBody ol {
+  margin: 6px 0 12px;
+  padding-left: 22px;
+}
+.materialBody li + li {
+  margin-top: 5px;
+}
+.questions {
+  margin: 10px 0;
+}
+.resourceLinks {
+  margin-top: 13px;
+  gap: 8px;
+}
+.resourceLinks a {
+  border-radius: 3px;
+  text-align: left;
+  justify-content: space-between;
+}
+.folderLink {
+  padding: 13px 0;
+}
+.folderLink small {
+  font-size: 10px;
+}
+.folderLink strong {
+  font-size: 15px;
+}
+.switcher {
+  margin-bottom: 20px;
+}
+.deadlineRow {
+  display: grid;
+  grid-template-columns: 94px minmax(0, 1fr) 36px;
+  gap: 15px;
+  padding: 17px 0;
+  align-items: center;
+}
+.deadlineRow time strong {
+  font-family: var(--mono);
+  font-size: 15px;
+}
+.deadlineRow > a {
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+.courseRow {
+  padding: 14px 0;
+}
+.courseRow > span:first-child {
+  font-size: 17px;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+.classReminderRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid var(--ink);
+}
+.classReminderRow > div { display: grid; gap: 2px; }
+.classReminderRow small, .classReminderControl > span {
+  color: var(--muted);
+  font: 11px/1.35 var(--mono);
+}
+.classReminderControl {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.classReminderControl input {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  width: 43px;
+  height: 25px;
+  padding: 3px;
+  margin: 0;
+  border: 1px solid var(--muted);
+  border-radius: 20px;
+  background: var(--paper);
+  cursor: pointer;
+}
+.classReminderControl input::before {
+  content: '';
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.classReminderControl input:checked { background: var(--ink); border-color: var(--ink); }
+.classReminderControl input:checked::before { transform: translateX(18px); background: var(--leaf); }
+.classReminderControl input:focus-visible { outline: 2px solid #387a31; outline-offset: 3px; }
+.classReminderControl input:disabled { opacity: .6; cursor: default; }
+@media (prefers-reduced-motion: no-preference) {
+  .classReminderControl input::before { transition: transform 140ms ease-out; }
+}
+@media (forced-colors: active) {
+  .classReminderControl input { appearance: auto; }
+  .classReminderControl input::before { content: none; }
+}
+.selectWrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.selectWrap select {
+  background: #edf0e7;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  appearance: none;
+  padding: 9px 28px 9px 10px;
+  font: 12px var(--mono);
+}
+.selectWrap svg {
+  position: absolute;
+  right: 9px;
+  pointer-events: none;
+}
+.demoLine,
+.notice {
+  padding: 12px 14px;
+  background: #e4ebde;
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+.demoLine {
+  justify-content: space-between;
+}
+.feedback {
+  min-height: 55vh;
+  display: grid;
+  align-content: center;
+  gap: 16px;
+  justify-items: start;
+}
+.foot {
+  padding-top: 17px;
+  padding-bottom: 24px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+.foot > span {
+  font: 600 11px var(--mono);
+  letter-spacing: 0.15em;
+}
+.foot button {
+  font-size: 11px;
+}
+.toast {
+  position: fixed;
+  z-index: 15;
+  right: var(--pad);
+  bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(90vw, 540px);
+  background: #263c2a;
+  color: #fff;
+  padding: 11px 14px;
+  border: 1px solid #72916f;
+  box-shadow: 0 4px 22px #17201932;
+  border-radius: 4px;
+  font-size: 13px;
+}
+.toast button {
+  color: inherit;
+  display: grid;
+  place-items: center;
+}
+.toast.bad {
+  background: #302e27;
+}
+@media (min-width: 1500px) {
+  .hero .orb {
+    right: max(0px, calc((100vw - 1500px) / 2));
+    left: max(42%, calc((100vw - 1500px) / 2 + 720px));
+  }
+}
+@media (max-width: 930px) {
+  .navigation button {
+    padding-inline: 8px;
+    font-size: 11px;
+    gap: 4px;
+  }
+  .mast {
+    min-height: 68px;
+  }
+  .scheduleGrid {
+    gap: 26px;
+    grid-template-columns: minmax(0, 1.75fr) minmax(210px, 0.85fr);
+  }
+}
+@media (max-width: 720px) {
+  :root {
+    --pad: 20px;
+  }
+  .utilityInner {
+    min-height: 26px;
+  }
+  .mast {
+    min-height: 62px;
+  }
+  .navigation {
+    position: fixed;
+    z-index: 10;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: #f4f4effa;
+    border-top: 1px solid #aeb8a9;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0;
+    min-height: 59px;
+    padding: 4px max(3px, env(safe-area-inset-right)) calc(3px + env(safe-area-inset-bottom))
+      max(3px, env(safe-area-inset-left));
+    backdrop-filter: blur(10px);
+  }
+  .navigation button {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 4px;
+    min-height: 47px;
+    font: 10px/1.2 var(--sans);
+    padding: 4px 0;
+    border-radius: 4px;
+  }
+  .navigation button svg {
+    width: 19px;
+    height: 19px;
+  }
+  .navigation .selected {
+    background: #e2eadc;
+    color: #17341c;
+    font-weight: 700;
+  }
+  .heroInner {
+    min-height: 270px;
+    padding-block: 26px;
+  }
+  .heroCopy {
+    width: 65%;
+  }
+  .hero h1 {
+    font-size: clamp(43px, 8.7vw, 63px);
+  }
+  .heroMeta {
+    font-size: 10px;
+    gap: 7px;
+    letter-spacing: 0.025em;
+  }
+  .heroMeta > span {
+    width: 15px;
+  }
+  .hero p {
+    font-size: 13px;
+  }
+  .heroActions {
+    margin-top: 16px;
+  }
+  .orb {
+    inset: 0 -16% 0 39%;
+    mask-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(0, 0, 0, 0.1) 18%,
+      rgba(0, 0, 0, 0.34) 35%,
+      #000 62%
+    );
+  }
+  .orb pre {
+    font-size: clamp(7.5px, 1.55vw, 10px);
+    transform: translate(-50%, -50%) rotate(-12deg);
+  }
+  .scheduleGrid,
+  .libraryGrid {
+    grid-template-columns: 1fr;
+    gap: 27px;
+  }
+  .rail {
+    max-width: none;
+  }
+  .railCard {
+    padding: 18px !important;
+  }
+  .railItem {
+    padding: 10px 0;
+  }
+  .content {
+    padding-top: 27px;
+    padding-bottom: 32px;
+  }
+  .scheduleMain h2 {
+    margin-bottom: 16px;
+  }
+  .foot {
+    padding-bottom: calc(82px + env(safe-area-inset-bottom));
+  }
+  .toast {
+    right: 12px;
+    left: 12px;
+    bottom: calc(67px + env(safe-area-inset-bottom));
+    max-width: none;
+  }
+  .innerPage {
+    min-height: 62vh;
+  }
+  .lessonMain {
+    grid-template-columns: 51px minmax(0, 1fr) 16px;
+    gap: 10px;
+  }
+  .lessonJoin,
+  .lessonDetail {
+    margin-left: 61px;
+  }
+  .courseRow > span:first-child {
+    font-size: 15px;
+  }
+  .courseRow {
+    gap: 6px;
+  }
+  .deadlineRow {
+    grid-template-columns: 75px minmax(0, 1fr) 31px;
+    gap: 11px;
+  }
+  .hero .heroMeta {
+    white-space: nowrap;
+  }
+}
+@media (max-width: 370px) {
+  :root {
+    --pad: 15px;
+  }
+  .heroInner {
+    min-height: 252px;
+  }
+  .heroCopy {
+    width: 69%;
+  }
+  .orb {
+    left: 46%;
+    right: -30%;
+  }
+  .weekControls {
+    gap: 2px;
+  }
+  .weekControls button {
+    min-width: 27px;
+    padding-inline: 5px;
+  }
+  .weekStrip {
+    gap: 2px;
+  }
+  .courseRow {
+    flex-wrap: wrap;
+  }
+  .lessonJoin,
+  .lessonDetail {
+    margin-left: 0;
+  }
+  .heroMeta {
+    font-size: 9px;
+  }
+  .dayLabel h3 {
+    font-size: 15px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,38 @@
+services:
+  bot:
+    build:
+      context: .
+      target: bot
+    init: true
+    restart: unless-stopped
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      LECTRO_DB: /app/data/lectro.sqlite3
+      LECTRO_MINIAPP_URL: ${LECTRO_MINIAPP_URL:-}
+    volumes:
+      - lectro_data:/app/data
+
+  web:
+    build:
+      context: .
+      target: web
+    init: true
+    restart: unless-stopped
+    env_file:
+      - path: ./.env-metrics
+        required: false
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      LECTRO_DB: /app/data/lectro.sqlite3
+    ports:
+      - "127.0.0.1:8087:8080"
+    volumes:
+      - lectro_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  lectro_data:

@@ -1,13 +1,14 @@
-"""Public project statistics and authenticated preparation reminder attribution."""
+"""Project statistics and authenticated preparation reminder attribution."""
 
 import hashlib
 import hmac
 import json
 import re
 from contextlib import closing
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 from .database import connect_database
+from .schedule import MOSCOW
 from .storage import _utc
 
 
@@ -53,6 +54,42 @@ def record_open(db_path, user_id: int, lecture_key: str, rid: str, bot_token: st
         return False
 
 
+def _daily_activity(db, tables, now: datetime):
+    today = now.astimezone(MOSCOW).date()
+    start = today - timedelta(days=WINDOW_DAYS - 1)
+    buckets = {}
+    for offset in range(WINDOW_DAYS):
+        day = (start + timedelta(days=offset)).isoformat()
+        buckets[day] = {"date": day, "new_users": 0, "notifications": 0}
+    undated = {"users": 0, "notifications": 0}
+
+    sources = []
+    if "users" in tables:
+        sources.append("SELECT 'new_users' AS series, first_seen_at AS instant FROM users")
+    if "polls" in tables:
+        sources.append("SELECT 'notifications' AS series, sent_at AS instant FROM polls WHERE delivery_confirmed=1")
+    for table in ("class_reminders", "preparation_reminders"):
+        if table in tables:
+            sources.append(f"""SELECT 'notifications' AS series, sent_at AS instant FROM {table}
+                               WHERE status='sent' AND sent_at IS NOT NULL""")
+    if sources:
+        def moscow_date(instant):
+            return datetime.fromisoformat(instant).astimezone(MOSCOW).date().isoformat() if instant else None
+
+        db.create_function("moscow_date", 1, moscow_date, deterministic=True)
+        first_instant = _utc(datetime.combine(start, time.min, tzinfo=MOSCOW))
+        rows = db.execute(f"""SELECT series, moscow_date(instant) AS day, COUNT(*)
+                              FROM ({" UNION ALL ".join(sources)})
+                              WHERE instant IS NULL OR instant BETWEEN ? AND ?
+                              GROUP BY series, day""", (first_instant, _utc(now)))
+        for series, day, count in rows:
+            if day is None:
+                undated["users" if series == "new_users" else "notifications"] = count
+            else:
+                buckets[day][series] = count
+    return list(buckets.values()), undated
+
+
 def metrics(db_path, now: datetime) -> dict:
     """Read project totals and the 30-day preparation funnel from one snapshot."""
     since = _utc(now - timedelta(days=WINDOW_DAYS))
@@ -64,6 +101,7 @@ def metrics(db_path, now: datetime) -> dict:
         tables = {name for (name,) in db.execute(
             "SELECT name FROM sqlite_master WHERE type='table'"
         )}
+        daily, undated = _daily_activity(db, tables, now)
         if "users" in tables:
             users, = db.execute("SELECT COUNT(*) FROM users").fetchone()
         if "subscriptions" in tables:
@@ -84,7 +122,7 @@ def metrics(db_path, now: datetime) -> dict:
             preparation, = db.execute(
                 "SELECT COUNT(*) FROM preparation_reminders WHERE status='sent' AND sent_at<=?", (until,)
             ).fetchone()
-            # Opening this public report never creates schemas or synthetic events.
+            # Opening this report never creates schemas or synthetic events.
             open_count, open_join = "0", ""
             if "preparation_opens" in tables:
                 open_count = "COUNT(o.opened_at)"
@@ -101,6 +139,7 @@ def metrics(db_path, now: datetime) -> dict:
                 WHERE r.status='sent' AND r.sent_at>=:since AND r.sent_at<=:until
             """, {"since": since, "until": until}).fetchone()
     return {
+        "daily": daily, "undated": undated,
         "users": {"total": users, "subscribed": subscribed},
         "notifications": {"total": before_class + questions + preparation, "before_class": before_class,
                           "attendance": questions, "preparation": preparation},

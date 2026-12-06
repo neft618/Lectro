@@ -1,0 +1,37 @@
+/* The underlying native buttons stay fixed and focusable. Only their paint moves. */
+.lxSelectionTrack {
+  isolation: isolate;
+  --selection-fill: var(--ink);
+}
+.lxSelectionTrack button {
+  position: relative;
+}
+.lxSelectionMark {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .lxSelectionTrack .lxSelectionMark {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--selection-fill);
+    border-radius: inherit;
+  }
+  /* Keep the original static selection for clients that disable motion. */
+  .lxSelectionTrack button:has(> .lxSelectionMark) {
+    background-color: transparent;
+  }
+}
+@media (max-width: 720px) {
+  .navigation.lxSelectionTrack {
+    --selection-fill: #e2eadc;
+  }
+}
+@media (forced-colors: active) {
+  .lxSelectionTrack button:is([aria-current='page'], [aria-pressed='true']) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

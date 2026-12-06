@@ -1,0 +1,13 @@
+.git
+.env
+.env-*
+data
+__pycache__
+**/__pycache__
+**/*.py[cod]
+.venv
+tests
+*.sqlite3*
+frontend/node_modules
+frontend/dist
+work

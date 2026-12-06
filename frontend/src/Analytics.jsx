@@ -1,60 +1,100 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, LockKeyhole } from 'lucide-react';
+import DailyChart from './DailyChart.jsx';
 import { viewPath } from './navigation.js';
 import './analytics.css';
 
 const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
 const percent = value => value == null ? '—' : `${number.format(value)} %`;
+const locked = { open: false, metrics: null, busy: false, error: '' };
 
 export default function Analytics({ onSchedule }) {
-  const [metrics, setMetrics] = useState(null);
-  const [failed, setFailed] = useState(false);
-  const retry = useRef(null);
+  const [view, setView] = useState(locked);
+  const credential = useRef('');
+  const pending = useRef(null);
+  const { metrics } = view;
+
+  const clear = useCallback(() => {
+    credential.current = '';
+    pending.current?.abort();
+    pending.current = null;
+  }, []);
+
+  const lock = useCallback((error = '') => {
+    clear();
+    setView({ ...locked, error });
+  }, [clear]);
+
+  const load = useCallback(async (password) => {
+    if (!password || pending.current || document.hidden) return;
+    if (!/^[!-~]+$/.test(password)) {
+      lock('Неверный пароль.');
+      return;
+    }
+    const controller = new AbortController();
+    pending.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 25000);
+    setView(previous => ({ ...previous, busy: true, error: '' }));
+    let receivedResponse = false;
+    try {
+      const response = await fetch('/api/metrics', {
+        signal: controller.signal, credentials: 'omit', cache: 'no-store', redirect: 'error',
+        headers: { Authorization: 'Bearer ' + password },
+      });
+      receivedResponse = true;
+      if (pending.current !== controller) return;
+      if (response.status === 401 || response.status === 403) {
+        lock(credential.current ? 'Доступ закрыт. Введите пароль ещё раз.' : 'Неверный пароль.');
+        return;
+      }
+      if (!response.ok) throw new Error('metrics');
+      const data = await response.json();
+      if (pending.current !== controller) return;
+      if (!data.users || !data.notifications || !data.attendance || !Array.isArray(data.daily) || !data.undated) throw new Error('metrics');
+      credential.current = password;
+      setView({ open: true, metrics: data, busy: false, error: '' });
+    } catch (error) {
+      if (pending.current === controller) {
+        const networkFailure = !receivedResponse || controller.signal.aborted || error instanceof TypeError;
+        setView(previous => {
+          const lastReport = previous.open && networkFailure ? previous.metrics : null;
+          return { ...previous, metrics: lastReport, busy: false,
+            error: lastReport ? 'Не удалось обновить показатели. Показаны последние полученные данные.'
+              : 'Статистика временно недоступна. Попробуйте ещё раз.' };
+        });
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (pending.current === controller) pending.current = null;
+    }
+  }, [lock]);
 
   useEffect(() => {
-    let pending = null;
-    let disposed = false;
-
-    async function refresh() {
-      if (pending || document.hidden) return;
-      pending = new AbortController();
-      const timeout = setTimeout(() => pending.abort(), 25000);
-      try {
-        const response = await fetch('/api/metrics', {
-          signal: pending.signal, credentials: 'omit', cache: 'no-store',
-        });
-        if (!response.ok) throw new Error('metrics');
-        const data = await response.json();
-        if (!data.users || !data.notifications || !data.attendance) throw new Error('metrics');
-        if (!disposed) {
-          setMetrics(data);
-          setFailed(false);
-        }
-      } catch {
-        if (!disposed) setFailed(true);
-      } finally {
-        clearTimeout(timeout);
-        pending = null;
-      }
-    }
-
-    retry.current = refresh;
-    refresh();
+    const refresh = () => load(credential.current);
+    const onPageHide = () => lock();
     const interval = setInterval(refresh, 60000);
     window.addEventListener('focus', refresh);
+    window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', refresh);
     const webApp = window.Telegram?.WebApp;
     webApp?.onEvent?.('activated', refresh);
     return () => {
-      disposed = true;
-      retry.current = null;
-      pending?.abort();
+      clear();
       clearInterval(interval);
       window.removeEventListener('focus', refresh);
+      window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', refresh);
       webApp?.offEvent?.('activated', refresh);
     };
-  }, []);
+  }, [clear, load, lock]);
+
+  function signIn(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const password = form.elements.password.value;
+    form.reset();
+    load(password);
+  }
 
   function returnToSchedule(event) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -64,19 +104,33 @@ export default function Analytics({ onSchedule }) {
 
   return (
     <section className="lx-metrics">
-      <a className="lx-metrics__back" href={viewPath('schedule')} onClick={returnToSchedule}>
-        <ArrowLeft size={16} aria-hidden="true" />Расписание
-      </a>
+      <div className="lx-metrics__actions">
+        <a className="lx-metrics__back" href={viewPath('schedule')} onClick={returnToSchedule}>
+          <ArrowLeft size={16} aria-hidden="true" />Расписание
+        </a>
+        {view.open && <button type="button" className="lx-metrics__exit" onClick={() => lock()}>Выйти из статистики</button>}
+      </div>
       <header className="lx-metrics__head">
         <h1>Статистика Lectro</h1>
       </header>
-      {failed && (
+      {!view.open && (
+        <form className="lx-metrics__login" method="post" onSubmit={signIn}>
+          <label htmlFor="metrics-password"><LockKeyhole size={17} aria-hidden="true" />Пароль для доступа</label>
+          <div className="lx-metrics__loginFields">
+            <input id="metrics-password" name="password" type="password" autoComplete="current-password" required
+              aria-describedby={view.error ? 'metrics-login-error' : undefined} disabled={view.busy} />
+            <button type="submit" disabled={view.busy}>{view.busy ? 'Проверяем…' : 'Войти'}</button>
+          </div>
+          {view.error && <p id="metrics-login-error" role="alert">{view.error}</p>}
+        </form>
+      )}
+      {view.open && view.error && (
         <div className="lx-metrics__feedback" role="status">
-          <p>{metrics ? 'Обновление не удалось. Показаны последние полученные данные.' : 'Не удалось загрузить показатели.'}</p>
-          <button type="button" onClick={() => retry.current?.()}>Повторить</button>
+          <p>{view.error}</p>
+          <button type="button" onClick={() => load(credential.current)}>Повторить</button>
         </div>
       )}
-      {!metrics && !failed && <p role="status">Загружаем показатели…</p>}
+      {view.open && !metrics && view.busy && <p role="status">Загружаем показатели…</p>}
       {metrics && (
         <>
           <dl className="lx-metrics__totals" aria-label="Общие показатели">
@@ -96,6 +150,8 @@ export default function Analytics({ onSchedule }) {
               <dd className="lx-metrics__detail">Одна отметка на студента и пару</dd>
             </div>
           </dl>
+
+          <DailyChart daily={metrics.daily} undated={metrics.undated} />
 
           <div className="lx-metrics__breakdowns">
             <section>
