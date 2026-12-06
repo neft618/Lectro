@@ -1,4 +1,4 @@
-"""Public aggregate preparation metrics and authenticated reminder attribution."""
+"""Public project statistics and authenticated preparation reminder attribution."""
 
 import hashlib
 import hmac
@@ -54,16 +54,36 @@ def record_open(db_path, user_id: int, lecture_key: str, rid: str, bot_token: st
 
 
 def metrics(db_path, now: datetime) -> dict:
-    """One denominator per sent user/lecture/seminar task, for the trailing 30 days."""
+    """Read project totals and the 30-day preparation funnel from one snapshot."""
     since = _utc(now - timedelta(days=WINDOW_DAYS))
     until = _utc(now)
     sent = opened = prepared = 0
+    users = subscribed = before_class = questions = preparation = marked = present = 0
     with closing(connect_database(db_path, timeout=5)) as db:
         db.execute("BEGIN")
         tables = {name for (name,) in db.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('preparation_reminders','preparation_opens')"
+            "SELECT name FROM sqlite_master WHERE type='table'"
         )}
+        if "users" in tables:
+            users, = db.execute("SELECT COUNT(*) FROM users").fetchone()
+        if "subscriptions" in tables:
+            subscribed, = db.execute(
+                "SELECT COUNT(DISTINCT user_id) FROM subscriptions WHERE active=1"
+            ).fetchone()
+        if "class_reminders" in tables:
+            before_class, = db.execute(
+                "SELECT COUNT(*) FROM class_reminders WHERE status='sent' AND sent_at<=?", (until,)
+            ).fetchone()
+        if "polls" in tables:
+            questions, = db.execute("SELECT COUNT(*) FROM polls WHERE delivery_confirmed=1").fetchone()
+        if "lesson_marks" in tables:
+            marked, present = db.execute(
+                "SELECT COUNT(*), COALESCE(SUM(attended), 0) FROM lesson_marks"
+            ).fetchone()
         if "preparation_reminders" in tables:
+            preparation, = db.execute(
+                "SELECT COUNT(*) FROM preparation_reminders WHERE status='sent' AND sent_at<=?", (until,)
+            ).fetchone()
             # Opening this public report never creates schemas or synthetic events.
             open_count, open_join = "0", ""
             if "preparation_opens" in tables:
@@ -81,6 +101,10 @@ def metrics(db_path, now: datetime) -> dict:
                 WHERE r.status='sent' AND r.sent_at>=:since AND r.sent_at<=:until
             """, {"since": since, "until": until}).fetchone()
     return {
+        "users": {"total": users, "subscribed": subscribed},
+        "notifications": {"total": before_class + questions + preparation, "before_class": before_class,
+                          "attendance": questions, "preparation": preparation},
+        "attendance": {"marked": marked, "present": present, "absent": marked - present},
         "days": WINDOW_DAYS, "sent": sent, "opened": opened, "prepared": prepared,
         "open_pct": round(100 * opened / sent, 1) if sent else None,
         "prepared_pct": round(100 * prepared / sent, 1) if sent else None,
