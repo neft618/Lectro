@@ -1,5 +1,6 @@
 """Provision a random password for the Lectro statistics page without displaying it."""
 
+import argparse
 import hashlib
 import os
 from pathlib import Path
@@ -24,7 +25,7 @@ def publish_once(path, text):
         os.unlink(temporary)
 
 
-def setup(password_path, env_path):
+def setup(password_path, env_path, *, reviewer=False):
     password_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not password_path.exists():
         if env_path.exists():
@@ -37,17 +38,22 @@ def setup(password_path, env_path):
     if len(password) != 32 or not all(c.isalnum() or c in "-_" for c in password):
         raise ValueError("Формат сохранённого пароля отличается от формата генератора.")
     digest = hashlib.sha256(password.encode("ascii")).hexdigest()
-    config = f"LECTRO_METRICS_PASSWORD_SHA256={digest}\n"
+    key = "LECTRO_METRICS_REVIEW_PASSWORD_SHA256" if reviewer else "LECTRO_METRICS_PASSWORD_SHA256"
+    config = f"{key}={digest}\n"
     publish_once(env_path, config)
     if env_path.read_text(encoding="ascii") != config:
         raise ValueError("Сохранённый пароль и существующая настройка статистики различаются.")
 
 
 if __name__ == "__main__":
-    password_path = Path.home() / ".config" / "lectro" / "stats-password"
-    env_path = Path(__file__).resolve().parents[1] / ".env-metrics"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reviewer", action="store_true", help="Настроить отдельный доступ преподавателя")
+    args = parser.parse_args()
+    suffix = "-review" if args.reviewer else ""
+    password_path = Path.home() / ".config" / "lectro" / f"stats-password{suffix}"
+    env_path = Path(__file__).resolve().parents[1] / f".env-metrics{suffix}"
     try:
-        setup(password_path, env_path)
+        setup(password_path, env_path, reviewer=args.reviewer)
     except (OSError, ValueError) as error:
         raise SystemExit(f"Не удалось настроить доступ к статистике: {error}") from None
     print(f"Доступ настроен. Файл пароля: {password_path}")

@@ -1,8 +1,13 @@
 import hashlib
+import io
+import runpy
+import shutil
 import stat
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts.setup_metrics_password import setup
 
@@ -33,3 +38,28 @@ class MetricsPasswordSetupTests(unittest.TestCase):
                 setup(password_file, env_file)
             self.assertEqual(env_file.read_text(), "existing configuration")
             self.assertFalse(password_file.exists())
+
+    def test_reviewer_cli_preserves_owner_files_and_can_be_repeated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "scripts" / "setup_metrics_password.py"
+            script.parent.mkdir()
+            shutil.copyfile(Path(__file__).resolve().parents[1] / "scripts" / script.name, script)
+            config = root / ".config" / "lectro"
+            owner_file = config / "stats-password"
+            owner_env = root / ".env-metrics"
+            setup(owner_file, owner_env)
+            original = (owner_file.read_bytes(), owner_env.read_bytes())
+            output = io.StringIO()
+            with patch.object(Path, "home", return_value=root), patch("sys.argv", [str(script), "--reviewer"]), redirect_stdout(output):
+                runpy.run_path(str(script), run_name="__main__")
+                review_file = config / "stats-password-review"
+                password = review_file.read_text().strip()
+                runpy.run_path(str(script), run_name="__main__")
+            self.assertEqual(review_file.read_text().strip(), password)
+            self.assertNotEqual(review_file.read_bytes(), original[0])
+            self.assertEqual(stat.S_IMODE(review_file.stat().st_mode), 0o600)
+            self.assertEqual((owner_file.read_bytes(), owner_env.read_bytes()), original)
+            digest = hashlib.sha256(password.encode()).hexdigest()
+            self.assertEqual((root / ".env-metrics-review").read_text(), f"LECTRO_METRICS_REVIEW_PASSWORD_SHA256={digest}\n")
+            self.assertNotIn(password, output.getvalue())

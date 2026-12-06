@@ -114,6 +114,24 @@ class WebTests(unittest.TestCase):
                 self.assertEqual(set(payload), {"error"})
                 database.assert_not_called()
 
+    def test_optional_reviewer_credential_only_reads_metrics(self):
+        review_password = secrets.token_urlsafe(24)
+        digest = hashlib.sha256(review_password.encode()).hexdigest()
+        reviewer = "Bearer " + review_password
+        owner = "Bearer " + self.metrics_password
+        with patch.dict("os.environ", {"LECTRO_METRICS_REVIEW_PASSWORD_SHA256": digest}):
+            owner_result = request("/api/metrics", token=owner)
+            self.assertEqual(owner_result[0], 200)
+            self.assertEqual(request("/api/metrics", token=reviewer), owner_result)
+            self.assertEqual(request("/api/metrics", token="Bearer wrong")[0], 401)
+            self.assertEqual(request("/api/prepared", "POST", reviewer, {"key": "lesson"})[0], 401)
+            with patch.dict("os.environ", {"LECTRO_METRICS_PASSWORD_SHA256": ""}):
+                self.assertEqual(request("/api/metrics", token=reviewer)[0], 503)
+        for disabled in ("", "unconfigured"):
+            with patch.dict("os.environ", {"LECTRO_METRICS_REVIEW_PASSWORD_SHA256": disabled}):
+                self.assertEqual(request("/api/metrics", token=reviewer)[0], 401)
+                self.assertEqual(request("/api/metrics", token=owner)[0], 200)
+
     def test_class_reminders_sync_with_private_chat_settings(self):
         auth = signed(100)
         self.assertIs(request("/api/state", token=auth)[1]["class_reminders_enabled"], True)

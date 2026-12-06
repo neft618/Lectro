@@ -21,6 +21,8 @@ services:
     env_file:
       - path: ./.env-metrics
         required: false
+      - path: ./.env-metrics-review
+        required: false
     environment:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       LECTRO_DB: /app/data/lectro.sqlite3

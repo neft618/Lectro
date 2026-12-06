@@ -45,6 +45,9 @@ def require_metrics_password(header):
         supplied = hashlib.sha256(password.encode("ascii")).hexdigest()
         if hmac.compare_digest(supplied, verifier.lower()):
             return
+        reviewer = os.getenv("LECTRO_METRICS_REVIEW_PASSWORD_SHA256", "")
+        if re.fullmatch(r"[a-fA-F0-9]{64}", reviewer) and hmac.compare_digest(supplied, reviewer.lower()):
+            return
     raise Problem(401, "Для просмотра статистики нужен верный пароль.")
 
 
