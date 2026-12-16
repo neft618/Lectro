@@ -1,0 +1,13 @@
+services:
+  bot:
+    environment:
+      LECTRO_TELEGRAM_PROXY: ${LECTRO_TELEGRAM_PROXY:-http://quanthustle-proxy:10808}
+      LECTRO_MINIAPP_URL: ${LECTRO_MINIAPP_URL:-https://quant-pc.tail6a344d.ts.net/}
+    networks:
+      - default
+      - telegram_proxy
+
+networks:
+  telegram_proxy:
+    external: true
+    name: ${LECTRO_PROXY_NETWORK:-deploy_quantnet}

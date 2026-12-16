@@ -9,3 +9,7 @@ data/
 frontend/node_modules/
 frontend/dist/
 work/
+/output/
+/tmp/
+/generated_images/
+/.impeccable/

@@ -2,6 +2,17 @@
 const views = new Set(['prep', 'library', 'deadlines', 'courses', 'metrics']);
 const fallbackKey = 'lectro.telegram.fallback';
 
+export function readView(search) {
+  const query = new URLSearchParams(search);
+  const view = query.get('view');
+  const deepKey = view === 'prep' ? query.get('lesson') : null;
+  return {
+    tab: views.has(view) ? view : 'schedule',
+    deepKey,
+    rid: deepKey ? query.get('rid') : null,
+  };
+}
+
 export function viewPath(view, initialQuery) {
   if (!views.has(view)) return '/';
   const query = new URLSearchParams({ view });

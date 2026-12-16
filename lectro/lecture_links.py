@@ -1,40 +1,37 @@
-"""Discover published lecture files and attach them only to unambiguous timetable slots."""
+"""Discover published course files and attach them only to unambiguous timetable slots."""
 
 from __future__ import annotations
 
 import json
-import re
+import logging
 import time
-import unicodedata
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from http.client import HTTPException
 from pathlib import PurePosixPath
-from urllib.parse import quote, unquote, urlencode, urlsplit
+from urllib.parse import unquote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from .database import connect_database
-from .materials import VERIFIED_ON, library_for, materials_for
+from .disk_catalog import _NUMBER, catalog_records, compatible_topic, source_folders
+from .materials import DISK_ROOT, VERIFIED_ON, course_folders, library_for, materials_for
 from .schedule import COURSE, MOSCOW
 
 
-_DISK = "https://disk.360.yandex.ru/d/YbxVVxAZgybeAQ"
+LOG = logging.getLogger("lectro")
 _FOLDER = f"/2 модуль/{COURSE}/Лекции"
 _ENDPOINT = "https://cloud-api.yandex.net/v1/disk/public/resources"
 _PAGE = 100
 _MAX_FILES = 1000
 _MAX_BYTES = 512 * 1024
-_MONTHS = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
-_DATE = re.compile(r"\b(\d{1,2})\s+(" + "|".join(_MONTHS) + r")\s+(20\d{2})\b", re.I)
-_NUMBER = re.compile(r"^\s*(\d{1,3})[.)]\s*")
-_ROLE = re.compile(r"^(?:(?:запись|презентация|расшифровка)\s+лекции|занятие\s*\d*)\s*", re.I)
 _SCHEMA = """CREATE TABLE IF NOT EXISTS lecture_link_snapshot (
              id INTEGER PRIMARY KEY CHECK(id=1), checked_at TEXT NOT NULL, payload TEXT NOT NULL)"""
 
 
-def _page(offset, timeout):
-    params = {"public_key": _DISK, "path": _FOLDER, "limit": _PAGE, "offset": offset,
+def _page(offset, timeout, folder):
+    params = {"public_key": DISK_ROOT, "path": folder, "limit": _PAGE, "offset": offset,
               "fields": "type,path,_embedded.total,_embedded.offset,_embedded.items.type,"
                         "_embedded.items.name,_embedded.items.path"}
     request = Request(f"{_ENDPOINT}?{urlencode(params)}", headers={"Accept": "application/json", "User-Agent": "Lectro/1.0"})
@@ -46,23 +43,22 @@ def _page(offset, timeout):
     if len(data) > _MAX_BYTES:
         raise ValueError("Слишком большой ответ каталога")
     obj = json.loads(data)
-    if (not isinstance(obj, dict) or obj.get("type") != "dir" or obj.get("path") != _FOLDER
+    if (not isinstance(obj, dict) or obj.get("type") != "dir" or obj.get("path") != folder
             or not isinstance(obj.get("_embedded"), dict)):
-        raise ValueError("Не удалось подтвердить папку лекций")
+        raise ValueError("Не удалось подтвердить папку материалов")
     return obj["_embedded"]
 
 
-def _fetch_files():
+def _fetch_files(folder, finish):
     files = []
     seen = set()
     total = None
     offset = 0
-    finish = time.monotonic() + 24
     while total is None or offset < total:
         seconds = finish - time.monotonic()
         if seconds <= 0:
             raise TimeoutError("Не удалось прочитать все страницы каталога")
-        page = _page(offset, min(8, seconds))
+        page = _page(offset, min(8, seconds), folder)
         count, items = page.get("total"), page.get("items")
         if (type(count) is not int or not 0 <= count <= _MAX_FILES or not isinstance(items, list)
                 or page.get("offset") != offset or len(items) > _PAGE or offset + len(items) > count
@@ -75,7 +71,7 @@ def _fetch_files():
             name, path = item.get("name"), item.get("path")
             if (item.get("type") not in ("file", "dir") or not isinstance(name, str) or not name
                     or "/" in name or name in (".", "..")
-                    or path != f"{_FOLDER}/{name}" or path in seen):
+                    or path != f"{folder}/{name}" or path in seen):
                 raise ValueError("Некорректный или повторяющийся путь в каталоге")
             seen.add(path)
             if item.get("type") == "file":
@@ -84,80 +80,35 @@ def _fetch_files():
     return files
 
 
-def _record(files, previous):
-    groups = defaultdict(list)
-    for name, path in files:
-        clean = unicodedata.normalize("NFC", PurePosixPath(name).stem).replace("_", " ")
-        prefix = _NUMBER.match(clean)
-        if not prefix:
-            continue
-        suffix = PurePosixPath(name).suffix.lower()
-        if suffix in (".txt", ".pdf", ".docx", ".vtt", ".srt") and "расшифровк" in clean.casefold():
-            rank, label = 0, f"Расшифровка ({suffix[1:].upper()})"
-        elif suffix in (".pdf", ".ppt", ".pptx") and re.search(r"презентаци|занятие|слайды", clean, re.I):
-            rank, label = 1, f"Презентация ({suffix[1:].upper()})"
-        elif suffix in (".mp4", ".mkv", ".webm", ".mov", ".m4v") and "запись" in clean.casefold():
-            rank, label = 2, f"Запись лекции ({suffix[1:].upper()})"
-        else:
-            continue
-        title = _ROLE.sub("", clean[prefix.end():]).strip(" ._-–—")
-        match = _DATE.search(title)
-        day = None
-        if match:
-            day = date(int(match[3]), _MONTHS.index(match[2].lower()) + 1, int(match[1])).isoformat()
-            title = title[:match.start()].strip(" ._-–—")
-        groups[int(prefix[1])].append((rank, label, name, path, day, " ".join(title.split())))
-    records = []
-    for number, assets in groups.items():
-        dates = {a[4] for a in assets if a[4]}
-        if len(dates) > 1:
-            continue
-        assets.sort()
-        title = next((a[5] for a in assets if a[4] and a[5]), "")
-        links = []
-        for _, label, name, path, _, _ in assets:
-            if sum(a[1] == label for a in assets) > 1:
-                label += f" · {name}"
-            links.append({"label": label, "url": _DISK + quote(path)})
-        heading = f"Лекция № {number}" + (f". {title}" if title else "")
-        if dates:
-            day = dates.pop()
-        else:
-            # A known undated PDF may remain after removal of all its dated siblings.
-            # Require both its lecture number and a surviving previously verified file.
-            old = previous.get(number)
-            if not old or not {a["url"] for a in old["links"]}.intersection(a["url"] for a in links):
-                continue
-            day, heading = old["date"], old["title"]
-        records.append({"lecture_number": number, "date": day, "title": heading, "links": links})
-    return records
-
-
-def refresh_lecture_links(db_path, now: datetime) -> int:
-    """Replace the snapshot only after the entire directory was successfully read."""
-    if now.utcoffset() is None:
-        raise ValueError("Требуется время с часовым поясом")
-    files = _fetch_files()
-    checked = now.astimezone(timezone.utc).isoformat(timespec="microseconds")
-    with closing(connect_database(db_path, timeout=10)) as db, db:
-        db.execute(_SCHEMA)
-        old = db.execute("SELECT payload FROM lecture_link_snapshot WHERE id=1").fetchone()
-        previous = {e["lecture_number"]: e for e in json.loads(old[0])} if old else {}
-        records = _record(files, previous)
-        db.execute("""INSERT INTO lecture_link_snapshot VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET
-                      checked_at=excluded.checked_at, payload=excluded.payload
-                      WHERE excluded.checked_at>=lecture_link_snapshot.checked_at""",
-                   (checked, json.dumps(records, ensure_ascii=False)))
-    return len(records)
-
-
-def _bundled_number(entry):
+def _bundled_numbers(entry):
+    numbers = set()
     for link in entry["links"]:
         name = PurePosixPath(unquote(urlsplit(link["url"]).path)).name
-        match = _NUMBER.match(name)
-        if match:
-            return int(match[1])
-    return None
+        match = _NUMBER.match(name.replace("_", " "))
+        if not match:
+            return None
+        numbers.add((int(match[1]), int(match[2] or match[1])))
+    return numbers.pop() if len(numbers) == 1 else None
+
+
+def _shared_seminar(items):
+    """A recording marked '02. 03.' covers both slots. Separate slides do not."""
+    shared = None
+    pair = set()
+    singles = set()
+    for entry in items:
+        numbers = _bundled_numbers(entry)
+        if not numbers:
+            return None
+        first, last = numbers
+        if first == last:
+            singles.add(first)
+        elif last == first + 1 and shared is None:
+            shared = entry
+            pair = {first, last}
+        else:
+            return None
+    return shared if singles <= pair else None
 
 
 def _instant(value):
@@ -170,63 +121,159 @@ def _instant(value):
     return None
 
 
-def enrich_lecture_materials(db_path, courses: list[str], lessons: list[dict]) -> tuple[list[dict], str]:
-    """Fill lesson materials in-place and return the library and last successful check (no network)."""
+def _snapshot(db):
+    row = db.execute("SELECT checked_at,payload FROM lecture_link_snapshot WHERE id=1").fetchone()
+    if not row:
+        return {}
+    payload = json.loads(row[1])
+    if isinstance(payload, list):
+        # Before the multi-course importer this table contained no-code lectures only.
+        records = [dict(e, course=COURSE, kind="lecture", group_id=None) for e in payload]
+        return {_FOLDER: {"checked_at": row[0], "records": records}}
+    return payload
+
+
+def refresh_lecture_links(db_path, now: datetime) -> int:
+    """Refresh each source independently without keeping SQLite open during network I/O."""
+    if now.utcoffset() is None:
+        raise ValueError("Требуется время с часовым поясом")
+    checked = now.astimezone(timezone.utc).isoformat(timespec="microseconds")
+    active = defaultdict(set)
+    with closing(connect_database(db_path, timeout=10)) as db:
+        db.execute(_SCHEMA)
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lessons'").fetchone():
+            for course, kind in db.execute("SELECT DISTINCT course,kind FROM lessons WHERE active=1"):
+                active[course].add(kind)
+    if not active:
+        active[COURSE].add("lecture")
+    sources = dict(source_folders(active))
+    if not sources:
+        return 0
+    fetched = {}
+    failure = None
+    deadline = time.monotonic() + 24
+    # The existing hourly background job has one shared time budget across all folders.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = {folder: pool.submit(_fetch_files, folder, deadline) for folder in sources}
+        for folder, future in futures.items():
+            try:
+                fetched[folder] = future.result()
+            except (OSError, ValueError) as error:
+                failure = error
+                LOG.warning("Не удалось обновить папку %s (%s)", folder, type(error).__name__)
+    if not fetched and failure:
+        raise failure
+    with closing(connect_database(db_path, timeout=10)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        snapshot = _snapshot(db)
+        for folder, files in fetched.items():
+            previous = snapshot.get(folder, {})
+            if previous.get("checked_at", "") > checked:
+                continue
+            records = catalog_records(sources[folder], folder, files, previous.get("records", []))
+            snapshot[folder] = {"checked_at": checked, "records": records}
+        db.execute("""INSERT INTO lecture_link_snapshot VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET
+                      checked_at=excluded.checked_at, payload=excluded.payload""",
+                   (max(s["checked_at"] for s in snapshot.values()), json.dumps(snapshot, ensure_ascii=False)))
+    return sum(len(snapshot[folder]["records"]) for folder in fetched)
+
+
+def _scheduled(db, courses):
+    """Match against the entire active timetable, including other weeks and groups."""
+    columns = {r[1] for r in db.execute("PRAGMA table_info(lessons)")}
+    result = defaultdict(list)
+    if not columns:
+        return result
+    group = "group_id" if "group_id" in columns else "NULL"
+    title = "title" if "title" in columns else "NULL"
+    for key, start, course, kind, gid, topic in db.execute(
+            f"SELECT lesson_key,starts_at,course,kind,{group},{title} FROM lessons WHERE active=1"):
+        if course in courses:
+            instant = _instant(start)
+            result[course, kind, gid, instant.date().isoformat()].append((key, instant, topic))
+    return result
+
+
+def _library(courses, groups, snapshot):
     curated = library_for(courses)
-    with closing(connect_database(db_path, timeout=5)) as db:
-        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' "
-                                         "AND name IN ('lecture_link_snapshot','lessons')")}
-        row = None
-        if "lecture_link_snapshot" in tables:
-            row = db.execute("SELECT checked_at,payload FROM lecture_link_snapshot WHERE id=1").fetchone()
-        scheduled = defaultdict(list)
-        if "lessons" in tables and COURSE in courses:
-            for key, start in db.execute("SELECT lesson_key,starts_at FROM lessons WHERE course=? AND kind='lecture' AND active=1",
-                                         (COURSE,)):
-                instant = _instant(start)
-                scheduled[instant.date().isoformat()].append((key, instant))
-
-    if row is None:
-        for lesson in lessons:
-            lesson["materials"] = materials_for(lesson)
-            if lesson["materials"] and lesson.get("course") == COURSE:
-                day = _instant(lesson["starts_at"]).date().isoformat()
-                if COURSE not in courses or len(scheduled[day]) > 1:
-                    lesson["materials"] = None
-        return curated, VERIFIED_ON
-
-    records = {(e["date"], e["lecture_number"]): e for e in json.loads(row[1])}
-    by_day = defaultdict(list)
-    library = []
+    remote = []
+    for source in snapshot.values():
+        for entry in source["records"]:
+            course = entry["course"]
+            if course not in courses:
+                continue
+            if groups is not None and entry["group_id"] not in (None, groups.get(course)):
+                continue
+            remote.append({**entry, "bullets": [], "questions": []})
     for entry in curated:
-        if entry["course"] == COURSE:
-            number = _bundled_number(entry)
-            remote = records.pop((entry["date"], number), None)
-            # Keep the verified notes themselves, but never resurrect removed links.
-            entry["links"] = remote["links"] if remote else []
-            entry["lecture_number"] = number
-            by_day[entry["date"]].append(entry)
-        library.append(entry)
-    if COURSE in courses:
-        for entry in records.values():
-            material = {**entry, "course": COURSE, "bullets": [], "questions": []}
-            by_day[entry["date"]].append(material)
-            library.append(material)
+        numbers = _bundled_numbers(entry)
+        number = numbers[0] if numbers else None
+        entry.update(kind="lecture", group_id=None, lecture_number=number)
+        if _FOLDER in snapshot:
+            # Successful refreshes remove deleted files, but never the verified notes.
+            entry["links"] = []
+            match = next((e for e in remote if e["course"] == entry["course"] and e["kind"] == "lecture"
+                          and e["date"] == entry["date"] and e["lecture_number"] == number), None)
+            if match:
+                entry["links"] = match["links"]
+                remote.remove(match)
+    return sorted(curated + remote, key=lambda e: e["date"], reverse=True)
 
-    for lesson in lessons:
-        if lesson.get("course") != COURSE:
-            lesson["materials"] = materials_for(lesson)
+
+def enrich_lecture_materials(db_path, courses: list[str], lessons: list[dict],
+                             groups: dict[str, int] | None = None) -> tuple[list[dict], str]:
+    """Fill lesson materials in-place and return the library and last successful check (no network)."""
+    selected = set(courses)
+    with closing(connect_database(db_path, timeout=5)) as db:
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lecture_link_snapshot'").fetchone()
+        snapshot = _snapshot(db) if exists else {}
+        scheduled = _scheduled(db, selected)
+
+    library = _library(selected, groups, snapshot)
+    entries = defaultdict(list)
+    for entry in library:
+        entries[entry["course"], entry["kind"], entry["group_id"], entry["date"]].append(entry)
+    matched = {}
+    for identity, items in entries.items():
+        slots = scheduled[identity]
+        if (len(slots) == 2 and identity[1] == "seminar" and identity[2] is not None
+                and slots[0][1] != slots[1][1] and slots[0][2] == slots[1][2]):
+            shared = _shared_seminar(items)
+            if shared and compatible_topic(identity[0], slots[0][2], shared):
+                # The library still has no single lesson key for this recording.
+                for key, start, _ in slots:
+                    matched[identity, start] = key, shared
             continue
+        if len(slots) != 1 or len(items) != 1:
+            continue
+        key, start, topic = slots[0]
+        entry = items[0]
+        if not compatible_topic(identity[0], topic, entry):
+            continue
+        if entry["bullets"] and not materials_for({**entry, "starts_at": start}):
+            continue
+        entry["lesson_key"] = key
+        entry["starts_at"] = start.astimezone(timezone.utc).isoformat(timespec="microseconds")
+        matched[identity, start] = key, entry
+
+    folders = {course: [{"label": f"Папка предмета · {f['module']}", "url": f["url"]}
+                        for f in course_folders([course])] for course in selected}
+    for lesson in lessons:
         lesson["materials"] = None
-        if lesson.get("kind") != "lecture" or COURSE not in courses:
+        lesson.pop("materials_fallback", None)
+        course = lesson.get("course")
+        if course not in selected:
             continue
         start = _instant(lesson.get("starts_at"))
         if start is None:
             continue
-        day = start.date().isoformat()
-        slots, entries = scheduled[day], by_day[day]
-        if (len(slots) == 1 and len(entries) == 1 and start == slots[0][1]
-                and (not lesson.get("key") or lesson["key"] == slots[0][0])):
-            entry = entries[0]
-            lesson["materials"] = {key: entry[key] for key in ("title", "links", "bullets", "questions")}
-    return sorted(library, key=lambda e: e["date"], reverse=True), row[0]
+        identity = (course, lesson.get("kind"), lesson.get("group_id"), start.date().isoformat())
+        match = matched.get((identity, start))
+        if match and (not lesson.get("key") or lesson["key"] == match[0]):
+            lesson["materials"] = {k: match[1][k] for k in ("title", "links", "bullets", "questions")}
+        elif not scheduled[identity] and not lesson.get("group_id") and _FOLDER not in snapshot:
+            lesson["materials"] = materials_for(lesson)
+        if not (lesson["materials"] or {}).get("links") and folders[course]:
+            lesson["materials_fallback"] = {"title": "Папка предмета", "links": folders[course],
+                                            "bullets": [], "questions": []}
+    return library, min((s["checked_at"] for s in snapshot.values()), default=VERIFIED_ON)

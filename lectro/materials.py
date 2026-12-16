@@ -11,6 +11,12 @@ from zoneinfo import ZoneInfo
 
 _CATALOG = json.loads((Path(__file__).parent / "content" / "catalog.json").read_text(encoding="utf-8"))
 VERIFIED_ON = _CATALOG["verified_on"]
+DISK_ROOT = _CATALOG["disk_root"]
+# The public URLs must retain trailing spaces and decomposed characters from Disk.
+COURSE_PATHS = {path: path.rsplit("/", 1)[1].strip() for path in _CATALOG["course_paths"]}
+COURSE_PATHS["/2 модуль/Записи встреч"] = "Встреча с академическим руководителем"
+# The timetable lists the first module resit separately. It has no new lecture files.
+_RESIT = "Математика для анализа данных (1 модуль)"
 _MOSCOW = ZoneInfo("Europe/Moscow")
 
 
@@ -20,7 +26,7 @@ def _materials(entry: dict) -> dict:
         "bullets": list(entry["bullets"]),
         "questions": list(entry["questions"]),
         "links": [
-            {"label": link["label"], "url": _CATALOG["disk_root"] + quote(link["path"])}
+            {"label": link["label"], "url": DISK_ROOT + quote(link["path"])}
             for link in entry["links"]
         ],
     }
@@ -59,11 +65,15 @@ def library_for(courses: list[str]) -> list[dict]:
 def course_folders(courses: list[str]) -> list[dict]:
     selected = set(courses)
     folders = []
-    for path in _CATALOG["course_paths"]:
-        module, folder = path.strip("/").split("/", 1)
-        name = folder.strip()
+    for path, name in COURSE_PATHS.items():
+        shared = path == "/1 модуль/Математика для анализа данных" and _RESIT in selected
+        if shared and name not in selected:
+            name = _RESIT
         if name in selected:
-            folders.append({"course": name, "module": module, "url": _CATALOG["disk_root"] + quote(path)})
+            folder = {"course": name, "module": path.split("/")[1], "url": DISK_ROOT + quote(path)}
+            if shared and name != _RESIT:
+                folder["aliases"] = [_RESIT]
+            folders.append(folder)
     return folders
 
 

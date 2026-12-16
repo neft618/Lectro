@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Время на подготовку · Lectro</title>
+  <link rel="icon" href="/lectro-logo.png">
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/calendar.js"></script>
+</head>
+<body>
+  <main class="sheetPage bookingPage">
+    <img alt="Lectro" width="160" src="/lectro-wordmark.png">
+    <div class="sheetHeading">Подготовка к семинару</div>
+    <h1 id="heading">Проверяем время…</h1>
+    <div id="preview" hidden>
+      <strong id="course"></strong>
+      <div id="when"></div>
+      <p id="seminar"></p>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+    <details id="reuse" hidden>
+      <summary>Уже есть календарь «Lectro»?</summary>
+      <p>В настройках Google Календаря выберите «Lectro» → «Интеграция календаря». Скопируйте идентификатор календаря, без ссылки iCal.</p>
+      <label>Идентификатор календаря
+        <input id="calendarId" type="text" autocomplete="off" spellcheck="false" maxlength="300" placeholder="…@group.calendar.google.com">
+      </label>
+    </details>
+    <label id="recovery" hidden>
+      <input type="checkbox" id="confirm">
+      Проверил свои календари. Календаря Lectro нет, можно создать новый.
+    </label>
+    <button class="solidButton" id="book" type="button" hidden>Забронировать</button>
+    <a class="solidButton" id="open" target="_blank" rel="noopener noreferrer" hidden>Открыть в Google Календаре ↗</a>
+    <div id="manual" hidden>
+      <a class="textAction" id="draft" target="_blank" rel="noopener noreferrer">Открыть в Google Календаре ↗</a>
+      <p>Без доступа для Lectro. В готовой форме нажмите «Сохранить». Изменить событие можно будет в Google.</p>
+    </div>
+    <a class="textAction" id="back" href="https://t.me/lectro_bot">Вернуться к боту</a>
+  </main>
+</body>
+</html>

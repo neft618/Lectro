@@ -1,4 +1,5 @@
 """Authenticated Telegram Mini App API and its static frontend (WSGI)."""
+import base64
 import hashlib
 import hmac
 import json
@@ -13,15 +14,21 @@ from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl
 from zoneinfo import ZoneInfo
 
-from .deadlines import read_deadlines
+from . import google_calendar, google_docs
+from .deadlines import DEADLINES_URL, read_deadlines
 from .analytics import metrics, record_open
 from .lecture_links import enrich_lecture_materials
 from .materials import course_folders
 from .storage import Store
+from .study_docx import study_docx
 
 MOSCOW = ZoneInfo("Europe/Moscow")
 STATIC = Path(__file__).with_name("static")
 FILES = {"/": ("index.html", "text/html; charset=utf-8"),
+         "/calendar": ("calendar.html", "text/html; charset=utf-8"),
+         "/calendar.js": ("calendar.js", "text/javascript; charset=utf-8"),
+         "/study": ("study.html", "text/html; charset=utf-8"),
+         "/study.js": ("study.js", "text/javascript; charset=utf-8"),
          "/lectro-logo.png": ("lectro-logo.png", "image/png"),
          "/lectro-wordmark.png": ("lectro-wordmark.png", "image/png"),
          "/app.css": ("app.css", "text/css; charset=utf-8"),
@@ -114,21 +121,32 @@ def state(store, user_id, query, now):
     else:
         result = store.web_state(user_id, start, end)
         result["class_reminders_enabled"] = store.class_reminders_enabled(user_id)
-        missed = store.missed_lectures(user_id)
-    selected = [c["name"] for c in result["courses"] if c["selected"] is not None]
+        missed = store.missed_lessons(user_id)
+    groups = {c["name"]: c["selected"] for c in result["courses"] if c["selected"] is not None}
+    selected = list(groups)
     next_lesson = store.next_lesson(user_id, now)
     items = result["lessons"] + missed + ([next_lesson] if next_lesson else [])
-    library, links_checked_at = enrich_lecture_materials(store.path, selected, items)
+    library, links_checked_at = enrich_lecture_materials(store.path, selected, items, groups)
+    if user_id is not None:
+        seminars = store.study_seminars(user_id)
+        for item in missed + library:
+            item["seminar"] = seminars.get(item.get("lesson_key") or item.get("key"))
+        result["next_seminar"] = google_calendar.attach(store, user_id, now, result["lessons"], missed + library)
+        google_docs.attach_documents(store.path, user_id, groups, missed + library)
     deadlines, checked_at = read_deadlines(store.path, selected)
     result.update(demo=user_id is None, today=today.isoformat(), now=now.isoformat(),
                   week_start=monday.isoformat(), preparation=missed,
                   library=library, materials_checked_at=links_checked_at, course_folders=course_folders(selected),
-                  deadlines=deadlines, deadlines_checked_at=checked_at,
+                  deadlines=deadlines, deadlines_checked_at=checked_at, deadlines_url=DEADLINES_URL,
                   next_lesson=next_lesson, bot_url="https://t.me/lectro_bot")
     return result
 
 
 def update(store, user_id, route, data, now):
+    if route == "/api/calendar-options":
+        return google_calendar.options(store, user_id, data, now)
+    if route == "/api/calendar-prepare":
+        return google_calendar.prepare(store, user_id, data, now)
     if route == "/api/subscription":
         course, group = data.get("course"), data.get("group")
         if not isinstance(course, str) or not course or len(course) > 250 or "group" not in data:
@@ -165,12 +183,18 @@ def update(store, user_id, route, data, now):
             raise Problem(400, "Некорректная ссылка на подготовку.")
         if not record_open(store.path, user_id, key, receipt, os.environ["TELEGRAM_BOT_TOKEN"], now):
             raise Problem(404, "Напоминание недоступно.")
-    elif route == "/api/prepared":
+    elif route in ("/api/prepared", "/api/study-sheet"):
         key = data.get("key")
         if not isinstance(key, str) or not 0 < len(key) <= 200:
-            raise Problem(400, "Выберите лекцию.")
-        if not store.set_prepared(user_id, key, now):
-            raise Problem(404, "Пропущенная лекция недоступна.")
+            raise Problem(400, "Выберите занятие.")
+        if route == "/api/study-sheet":
+            lesson, seminar = google_docs.source(store, user_id, key)
+            result = google_docs.prepare(store, user_id, lesson, seminar, now)
+            if not result.get("document_url"):
+                result["docx"] = base64.b64encode(study_docx(lesson, seminar)).decode("ascii")
+            return result
+        if not store.set_prepared(user_id, key, now, lectures_only=False):
+            raise Problem(404, "Пропущенное занятие недоступно.")
     return {"ok": True}
 
 
@@ -200,8 +224,13 @@ def application(env, start_response):
             payload = json_bytes(state(store, user, env.get("QUERY_STRING", ""), now))
             if user is not None:
                 store.register_user(user)
+        elif method == "POST" and path == "/api/study-google":
+            payload = json_bytes(google_docs.connect(database(), body(env), datetime.now(timezone.utc)))
+        elif method == "POST" and path == "/api/calendar-google":
+            payload = json_bytes(google_calendar.connect(database(), body(env), datetime.now(timezone.utc)))
         elif method == "POST" and path in {
             "/api/subscription", "/api/attendance", "/api/prepared", "/api/prep-open", "/api/class-reminders",
+            "/api/study-sheet", "/api/calendar-prepare", "/api/calendar-options",
         }:
             now = datetime.now(timezone.utc)
             user = telegram_identity(env.get("HTTP_AUTHORIZATION", ""), os.getenv("TELEGRAM_BOT_TOKEN"), now)
@@ -210,7 +239,7 @@ def application(env, start_response):
             store.register_user(user)
         else:
             raise Problem(404, "Страница не найдена.")
-    except Problem as error:
+    except (Problem, google_docs.ExportError, google_calendar.CalendarError) as error:
         status = error.status
         payload = json_bytes({"error": str(error)})
     except (sqlite3.Error, OSError):
@@ -221,9 +250,19 @@ def application(env, start_response):
               "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
               "frame-ancestors 'self' https://telegram.org https://*.telegram.org; "
               "base-uri 'none'; object-src 'none'; form-action 'none'")
+    google_page = path in ("/study", "/calendar")
+    if google_page:
+        # Google login is isolated from the Telegram SDK and its initData.
+        policy = ("default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; "
+                  "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; "
+                  "frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/; "
+                  "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'")
     headers = [("Content-Type", content_type), ("Content-Length", str(len(payload))),
                ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
-               ("Content-Security-Policy", policy), ("Referrer-Policy", "no-referrer")]
+               ("Content-Security-Policy", policy),
+               ("Referrer-Policy", "strict-origin-when-cross-origin" if google_page else "no-referrer")]
+    if google_page:
+        headers.append(("Cross-Origin-Opener-Policy", "same-origin-allow-popups"))
     if path == "/api/metrics":
         headers.append(("Vary", "Authorization"))
         if status == 401:

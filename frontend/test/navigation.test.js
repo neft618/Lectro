@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { beginTelegramSession, viewPath } from '../src/navigation.js';
+import { beginTelegramSession, readView, viewPath } from '../src/navigation.js';
 
 function sessionStorage() {
   const items = new Map();
@@ -27,6 +27,16 @@ function browser(path, { sdk = '', storage = sessionStorage(), type = 'navigate'
 const now = Math.floor(Date.now() / 1000);
 const fixture = (label, issued = now) => new URLSearchParams({ label, auth_date: issued }).toString();
 const launch = data => '#' + new URLSearchParams({ tgWebAppData: data, tgWebAppVersion: '8.0' });
+
+test('only the current preparation reminder supplies a lesson and receipt', () => {
+  const reminder = '?view=prep&lesson=abc&rid=123';
+  const fromReminder = { tab: 'prep', deepKey: 'abc', rid: '123' };
+  assert.deepEqual(readView(reminder), fromReminder);
+  assert.deepEqual(readView('?view=library&lesson=abc&rid=123'), { tab: 'library', deepKey: null, rid: null });
+  assert.deepEqual(readView('?view=prep'), { tab: 'prep', deepKey: null, rid: null });
+  assert.deepEqual(readView('?view=unknown'), { tab: 'schedule', deepKey: null, rid: null });
+  assert.deepEqual(readView(reminder), fromReminder);
+});
 
 test('capture launch data once and keep only the preparation deep link in the address', () => {
   const auth = fixture('current');

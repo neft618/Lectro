@@ -70,6 +70,15 @@ class ScheduleTest(unittest.TestCase):
                             cell("лекция", slot="19:40-21:10", topic="Добавленная тема")])
         self.assertEqual(parse_schedule(original, NOW)[0].key, parse_schedule(updated, NOW)[0].key)
 
+    def test_shorter_math_meeting_name_keeps_previous_subscription_and_lesson_key(self):
+        def parse(name):
+            return parse_schedule(calendar(["Декабрь 2026"], WEEK, ["14", "15", "16", "17", "18", "19"],
+                                           ["", "", "", "", "", f"{name}\n9:00-10:20 ссылка"]), NOW)[0]
+
+        old = parse("Продлёнка: встреча по математике (опц.)")
+        self.assertEqual(old, parse("Продленка: встреча по математике"))
+        self.assertNotEqual(old.course, parse("Встреча по математике").course)
+
     def test_removing_first_of_two_slots_preserves_later_key(self):
         def read_slots(times):
             data = calendar(["Декабрь 2026"], WEEK, ["", "", "", "3"],
@@ -124,6 +133,31 @@ class ScheduleTest(unittest.TestCase):
         lessons = parse_schedule(rows, NOW)
         self.assertEqual([1, 2], [l.group_id for l in lessons])
         self.assertEqual([3, 3], [l.starts_at.day for l in lessons])
+
+    def test_numbered_resit_before_parallel_classes_preserves_subjects_and_groups(self):
+        # A separate assessment and five regular classes share a single calendar cell.
+        subject = "Математика для анализа данных (1 модуль)"
+        contents = (
+            f"{subject}\n1-я пересдача\n9:30-12:30\n\n"
+            "Программирование на Python (МагоЛего)\nПреподаватель, лекция\n13:00-14:20\n\n"
+            "Преподаватель, 1 группа\n14:40-16:00\n\nПреподаватель, 2 группа\n16:20-17:40\n\n"
+            "Управление продуктом\nПреподаватель, 2 группа\n14:40-16:00\n\n"
+            "Преподаватель, 1 группа\n16:20-17:40"
+        )
+
+        def parse(value):
+            return parse_schedule(calendar(["Январь 2027"], WEEK, ["18", "19", "20", "21", "22", "23"],
+                                           ["", "", "", "", "", value]), NOW)
+
+        exam, *lessons = parse(contents)
+        self.assertEqual((subject, "class", None, "1-я пересдача"),
+                         (exam.course, exam.kind, exam.group_id, exam.title))
+        self.assertEqual("2027-01-23T09:30:00+03:00", exam.starts_at.isoformat())
+        self.assertEqual(timedelta(hours=3), exam.ends_at - exam.starts_at)
+        self.assertEqual(parse(contents.split("\n\n", 1)[1]), lessons)
+        self.assertEqual([None, 1, 2, 2, 1], [lesson.group_id for lesson in lessons])
+        with self.assertRaisesRegex(ValueError, "без названия предмета"):
+            parse(contents.split("\n", 1)[1])
 
     def test_bad_sources_raise(self):
         cases = ["", '"незакрытая кавычка,', "<html>Войдите в аккаунт</html>",

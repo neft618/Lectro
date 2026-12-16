@@ -42,6 +42,7 @@ _GROUP_LIST = re.compile(rf"\b({_NUMBER_LIST})\s*(?:-?я\s+)?групп[ауы]\
 _ROLE_IN_LINE = re.compile(r",\s*(?:(?:общий|общая)\s+)?(?:лекция|семинар|консультация|защита|письменн\w*|экзамен|тест|\d+\s+групп\w*)\b", re.I)
 _PERSON = re.compile(r"^[А-ЯЁ][а-яё-]+\s+[А-ЯЁ][а-яё-]+(?:\s*[,(/].*|\s+и\s+.*)?$")
 _ROLE = re.compile(r"^(?:(?:общий|общая)\s+)?(?:лекция|семинар|консультация|экзамен)(?:\s+(?:общий|общая|\d+\s+группа|группа\s+\d+))?$", re.I)
+_RESIT = re.compile(r"\d+\s*[-‐‑–—]\s*я\s+пересдача", re.I)
 _TOPIC = re.compile(r"^тем(?:а|ы)(?: семинаров)?\s*:\s*(.+)", re.I)
 _AUXILIARY = re.compile(r"^(?:ссылка\b|https?://|код доступа\b|идентификатор\b|дедлайн\b|тема\b|темы\b|\d)", re.I)
 _MAX_BYTES = 4 * 1024 * 1024
@@ -76,11 +77,15 @@ def _course_name(value: str) -> str:
         return COURSE
     # Keep display names and per-course preferences stable across casing changes.
     name = name.casefold().capitalize()
+    # The same optional session is also listed without the suffix in the updated sheet.
+    if name == "Продленка: встреча по математике":
+        return "Продлёнка: встреча по математике (опц.)"
     return re.sub(r"\bpython\b", "Python", name, flags=re.I)
 
 
 def _metadata(line: str) -> bool:
-    return bool(_PERSON.fullmatch(line) or _ROLE_IN_LINE.search(line) or _ROLE.fullmatch(line) or _GROUP.fullmatch(line))
+    return bool(_PERSON.fullmatch(line) or _ROLE_IN_LINE.search(line) or _ROLE.fullmatch(line)
+                or _GROUP.fullmatch(line) or _RESIT.fullmatch(line))
 
 
 def _course_heading(line: str, following: str) -> bool:
@@ -184,7 +189,7 @@ def _slots(cell: str, day: date, targets: dict):
                 kind = "lecture"
             elif "семинар" in metadata or course.casefold().startswith("семинар "):
                 kind = "seminar"
-            title = course
+            title = metadata if _RESIT.fullmatch(metadata) else course
             for line in content:
                 topic = _TOPIC.match(line)
                 if topic:

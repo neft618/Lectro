@@ -17,9 +17,11 @@ import {
 import DecryptedText from './bits/DecryptedText.jsx';
 import SpotlightCard from './bits/SpotlightCard.jsx';
 import Disclosure from './Disclosure.jsx';
+import StudySheet from './StudySheet.jsx';
+import CalendarSync from './CalendarSync.jsx';
 import Orb from './Orb.jsx';
 import Analytics from './Analytics.jsx';
-import { viewPath } from './navigation.js';
+import { readView, viewPath } from './navigation.js';
 import { AnimatePresence, motion, useIsPresent } from 'motion/react';
 import './styles.css';
 import './selection-motion.css';
@@ -35,7 +37,6 @@ const TAB = [
 ];
 const TYPES = { lecture: 'Лекция', seminar: 'Семинар', class: 'Занятие' };
 const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-const initialView = new URLSearchParams(location.search);
 const dateOf = (v) => new Intl.DateTimeFormat('sv-SE', { timeZone: MOSCOW }).format(new Date(v));
 const dayTime = (d) => new Date(`${d}T12:00:00Z`);
 const shift = (d, n) => {
@@ -63,11 +64,12 @@ async function request(path, auth, payload, signal) {
     cache: 'no-store',
     signal,
   });
-  const json = await response.json().catch(() => ({}));
+  const json = await response.json().catch(() => null);
   if (!response.ok)
-    throw Object.assign(new Error(json.error || 'Сервис временно недоступен. Попробуйте ещё раз.'), {
+    throw Object.assign(new Error(json?.error || 'Сервис временно недоступен. Попробуйте ещё раз.'), {
       status: response.status,
     });
+  if (!json || typeof json !== 'object' || Array.isArray(json)) throw new Error('Ответ Lectro не получен.');
   return json;
 }
 function BotLink({ href = BOT, children = 'Открыть в Telegram', className = '' }) {
@@ -272,12 +274,15 @@ function TextAction({ children, onClick }) {
     </button>
   );
 }
-function Material({ data }) {
+function Material({ data, fallback }) {
   const [questionsOpen, setQuestionsOpen] = useState(false);
   const questionsId = React.useId();
-  if (!data) return <p className="muted">Материалы к этой лекции пока не опубликованы.</p>;
+  if (!data && !fallback) return <p className="muted">Материалы к занятию пока не найдены.</p>;
+  const missing = fallback && !data?.links?.length;
+  if (missing) data = { ...data, links: fallback.links };
   return (
     <div className="materialBody">
+      {missing && <p className="muted">Не удалось точно определить файлы занятия. Проверьте папку предмета.</p>}
       {data.bullets?.length > 0 && (
         <>
           <h4>Краткий конспект</h4>
@@ -322,7 +327,7 @@ function Material({ data }) {
     </div>
   );
 }
-function LessonRow({ lesson, later, expanded, toggle, state, save, busy }) {
+function LessonRow({ lesson, later, expanded, toggle, state, save, busy, calendarRequest }) {
   const panelId = React.useId();
   const l = lesson;
   const now = Date.parse(state.now);
@@ -405,13 +410,29 @@ function LessonRow({ lesson, later, expanded, toggle, state, save, busy }) {
               </div>
             </div>
           )}
-          {l.materials && <Material data={l.materials} />}
+          {!state.demo && l.calendar && l.kind === 'seminar' && Date.parse(l.calendar.starts_at) > now && (
+            <CalendarSync seminar={l.calendar} current calendarRequest={calendarRequest} />
+          )}
+          {(l.materials || l.materials_fallback) && <Material data={l.materials} fallback={l.materials_fallback} />}
         </div>
       </Disclosure>
     </article>
   );
 }
-function Schedule({ state, day, setDay, open, setOpen, go, save, busy, waiting, reduced }) {
+function DeadlineNotice({ state }) {
+  const checked = state.deadlines_checked_at;
+  if (!checked || Date.parse(state.now) - Date.parse(checked) < 24 * 60 * 60 * 1000) return null;
+  return (
+    <p className="notice">
+      Сроки могли измениться. Последняя проверка — {shortDate(checked)}, {time(checked)} МСК.{' '}
+      <a className="textAction" href={state.deadlines_url} target="_blank" rel="noopener noreferrer">
+        Сверить с таблицей <ArrowUpRight size={14} aria-hidden="true" />
+      </a>
+    </p>
+  );
+}
+
+function Schedule({ state, day, setDay, open, setOpen, go, save, busy, waiting, reduced, calendarRequest }) {
   const indicatorId = useId();
   const start = monday(day),
     end = shift(start, 6);
@@ -478,6 +499,7 @@ function Schedule({ state, day, setDay, open, setOpen, go, save, busy, waiting, 
               state={state}
               save={save}
               busy={busy}
+              calendarRequest={calendarRequest}
             />
           ))
         ) : (
@@ -506,6 +528,7 @@ function Schedule({ state, day, setDay, open, setOpen, go, save, busy, waiting, 
             <Clock3 size={17} />
             <h3>Ближайшие дедлайны</h3>
           </div>
+          <DeadlineNotice state={state} />
           {upcoming.length ? (
             upcoming.map((d) => (
               <div className="railItem" key={d.course + d.title + d.due_at}>
@@ -533,11 +556,46 @@ function PageTitle({ title, extra }) {
     </div>
   );
 }
-function Prep({ state, go, save, busy, deepRef, expanded, setExpanded, deepKey }) {
+function SeminarDate({ lesson, state, calendarRequest }) {
+  const { seminar, calendar } = lesson;
+  if (!state.demo && calendar && Date.parse(calendar.starts_at) > Date.parse(state.now)) {
+    return <CalendarSync seminar={calendar} calendarRequest={calendarRequest} />;
+  }
+  if (!seminar) return null;
+  return (
+    <p className="seminarDate">
+      <CalendarDays size={15} />
+      Семинар после занятия · {shortDate(seminar.starts_at)}, {time(seminar.starts_at)} МСК
+      {seminar.group_id ? ' · Группа ' + seminar.group_id : ''}
+    </p>
+  );
+}
+function Prep({ state, go, save, busy, deepRef, expanded, setExpanded, deepKey, assemble, calendarRequest }) {
   const rows = state.preparation || [];
+  const next = state.next_seminar;
+  const expandedSeminar = rows.find((row) => row.key === expanded)?.calendar;
   return (
     <section className="wrap content innerPage">
       <PageTitle title="Подготовка" />
+      {state.demo ? (
+        <div className="prepCalendar prepCalendarFeatured">
+          <div className="prepCalendarSummary">
+            <div className="prepCalendarInfo">
+              <strong>Подготовка к семинару</strong>
+              <p>Откройте Lectro в Telegram и выберите группу. Предложим время для подготовки до ближайшего семинара.</p>
+            </div>
+            <BotLink href={state.bot_url} className="solidButton" />
+          </div>
+        </div>
+      ) : !next ? (
+        <p className="notice">
+          {state.courses.some((course) => course.selected !== null)
+            ? 'В расписании выбранных групп пока нет будущих семинаров. Когда появится семинар, здесь можно будет выбрать время подготовки.'
+            : 'Чтобы забронировать время подготовки, выберите предмет и группу в разделе «Предметы».'}
+        </p>
+      ) : next.key !== expandedSeminar?.key && Date.parse(next.starts_at) > Date.parse(state.now) && (
+        <CalendarSync seminar={next} featured calendarRequest={calendarRequest} />
+      )}
       {deepKey && !rows.some((l) => l.key === deepKey) && !state.demo && (
         <p className="notice">Лекция из напоминания сейчас недоступна в вашем списке пропусков.</p>
       )}
@@ -554,7 +612,7 @@ function Prep({ state, go, save, busy, deepRef, expanded, setExpanded, deepKey }
               >
                 <span>
                   <span className="smallDate">
-                    {shortDate(l.starts_at)} · {l.prepared ? 'Подготовлено' : 'Пропуск'}
+                    {shortDate(l.starts_at)} · {kind(l)} · {l.prepared ? 'Подготовлено' : 'Пропуск'}
                   </span>
                   <strong>{term(l) || l.course}</strong>
                   {term(l) && <small>{l.course}</small>}
@@ -563,7 +621,9 @@ function Prep({ state, go, save, busy, deepRef, expanded, setExpanded, deepKey }
               </button>
               <Disclosure id={`prep-panel-${l.key}`} open={expanded === l.key}>
                 <div className="readContent">
-                  <Material data={l.materials} />
+                  <SeminarDate lesson={l} state={state} calendarRequest={calendarRequest} />
+                  <Material data={l.materials} fallback={l.materials_fallback} />
+                  <StudySheet lesson={l} courses={state.courses} assemble={assemble} />
                   {l.prepared ? (
                     <p className="completed">
                       <Check size={16} />
@@ -583,37 +643,47 @@ function Prep({ state, go, save, busy, deepRef, expanded, setExpanded, deepKey }
             </article>
           ))}
         </div>
-      ) : (
-        <Empty
-          action={
-            state.demo ? (
-              <BotLink href={state.bot_url} className="textAction" />
-            ) : (
-              <TextAction onClick={() => go('schedule')}>В расписание</TextAction>
-            )
-          }
-        >
-          {state.demo
-            ? 'В Telegram здесь появятся ваши пропущенные лекции и материалы к ним.'
-            : 'Пропущенных лекций пока нет. Если отметить пропуск в расписании, лекция появится здесь.'}
+      ) : !state.demo && (
+        <Empty action={<TextAction onClick={() => go('schedule')}>В расписание</TextAction>}>
+          Здесь появятся пропущенные занятия. Собрать лист без отметки о пропуске можно в библиотеке.
         </Empty>
       )}
     </section>
   );
 }
-function Library({ state, go }) {
+function Library({ state, go, assemble, calendarRequest }) {
   const [expanded, setExpanded] = useState('');
-  const folders = state.course_folders || [],
-    reading = state.library || [];
+  const [filter, setFilter] = useState('');
+  const subjects = state.courses.filter((c) => c.selected != null);
+  const active = subjects.some((c) => c.name === filter) ? filter : '';
+  if (filter !== active) {
+    setFilter('');
+    setExpanded('');
+  }
+  const visible = (item) => !active || item.course === active;
+  const folders = (state.course_folders || []).filter((item) => visible(item) || item.aliases?.includes(active));
+  const reading = (state.library || []).filter(visible);
   return (
     <section className="wrap content innerPage">
       <PageTitle title="Библиотека" />
+      {subjects.length > 1 && (
+        <div className="subjectFilter">
+          <select aria-label="Предмет в библиотеке" value={active} onChange={(e) => {
+            setFilter(e.target.value);
+            setExpanded('');
+          }}>
+            <option value="">Все предметы</option>
+            {subjects.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+          </select>
+          <ChevronDown size={16} />
+        </div>
+      )}
       <div className="libraryGrid">
         <div>
           <h2 className="subhead">Материалы занятий</h2>
           {reading.length ? (
             reading.map((l) => {
-              const key = l.course + l.date + l.title;
+              const key = l.lesson_key || [l.course, l.date, l.kind, l.group_id, l.title, l.links?.[0]?.url].join('|');
               const panelId = `library-panel-${encodeURIComponent(key)}`;
               return (
                 <article className="readingCard" key={key}>
@@ -635,14 +705,17 @@ function Library({ state, go }) {
                   </button>
                   <Disclosure id={panelId} open={expanded === key}>
                     <div className="readContent">
+                      <SeminarDate lesson={l} state={state} calendarRequest={calendarRequest} />
                       <Material data={l} />
+                      {!state.demo && l.lesson_key && <StudySheet lesson={l} courses={state.courses} assemble={assemble} />}
                     </div>
                   </Disclosure>
                 </article>
               );
             })
           ) : (
-            <Empty>Для выбранных предметов материалы по занятиям пока не опубликованы.</Empty>
+            <Empty>{folders.length ? 'Проверьте папку предмета. Отдельных файлов для выбранной группы пока нет.'
+              : 'Для выбранных предметов материалы пока не найдены.'}</Empty>
           )}
         </div>
         <aside>
@@ -659,7 +732,8 @@ function Library({ state, go }) {
             ))
           ) : (
             <Empty action={<TextAction onClick={() => go('courses')}>К предметам</TextAction>}>
-              Доступные папки появятся после выбора предметов.
+              {subjects.length ? 'Папка для выбранного предмета пока не найдена на Диске.'
+                : 'Доступные папки появятся после выбора предметов.'}
             </Empty>
           )}
         </aside>
@@ -676,6 +750,7 @@ function Deadlines({ state, reduced }) {
   return (
     <section className="wrap content innerPage">
       <PageTitle title="Дедлайны" />
+      <DeadlineNotice state={state} />
       <div className="switcher lxSelectionTrack" role="group" aria-label="Период дедлайнов">
         {[false, true].map((showPast) => (
           <button key={String(showPast)} onClick={() => setPast(showPast)} aria-pressed={past === showPast}>
@@ -810,16 +885,11 @@ function SaveNotice({ toast, reduced, dismiss }) {
 }
 
 export default function App({ auth }) {
-  const initialTab = initialView.get('view');
-  const [tab, setTab] = useState(
-    TAB.some(([k]) => k === initialTab) || initialTab === 'metrics' ? initialTab : 'schedule',
-  );
-  const deepKey = initialView.get('view') === 'prep' ? initialView.get('lesson') : null;
-  const rid = initialView.get('rid');
+  const [{ tab, deepKey, rid }, setRoute] = useState(() => readView(location.search));
   const [prepOpen, setPrepOpen] = useState(deepKey || ''),
     [open, setOpen] = useState('');
   const deepRef = useRef(null),
-    openedRef = useRef(false),
+    openedRef = useRef(null),
     scrolled = useRef(false);
   const [state, setState] = useState(null),
     [day, setDay] = useState(null),
@@ -840,20 +910,23 @@ export default function App({ auth }) {
     setLoading(true);
     setReload((n) => n + 1);
   }, []);
-  const go = (key) => {
-    if (key !== tab) {
-      if (key === 'courses') refreshState();
-      history.pushState(null, '', viewPath(key));
+  const syncRoute = useCallback(() => {
+    const route = readView(location.search);
+    if (route.tab === 'courses') refreshState();
+    if (route.tab === 'prep') {
+      scrolled.current = false;
+      setPrepOpen(route.deepKey || '');
     }
-    setTab(key);
+    setRoute(route);
+  }, [refreshState]);
+  const go = (key) => {
+    if (key !== tab || deepKey) {
+      history.pushState(null, '', viewPath(key));
+      syncRoute();
+    }
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
   useEffect(() => {
-    const back = () => {
-      const v = new URLSearchParams(location.search).get('view');
-      if (v === 'courses') refreshState();
-      setTab(TAB.some(([k]) => k === v) || v === 'metrics' ? v : 'schedule');
-    };
     const refresh = () => {
       if (document.visibilityState === 'visible') refreshState();
     };
@@ -861,16 +934,16 @@ export default function App({ auth }) {
     const webApp = window.Telegram?.WebApp;
     webApp?.onEvent?.('activated', refresh);
     window.addEventListener('focus', refresh);
-    window.addEventListener('popstate', back);
+    window.addEventListener('popstate', syncRoute);
     document.addEventListener('visibilitychange', refresh);
     return () => {
       clearInterval(timer);
       webApp?.offEvent?.('activated', refresh);
       window.removeEventListener('focus', refresh);
-      window.removeEventListener('popstate', back);
+      window.removeEventListener('popstate', syncRoute);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [refreshState]);
+  }, [refreshState, syncRoute]);
   useEffect(() => {
     window.Telegram?.WebApp?.ready?.();
     window.Telegram?.WebApp?.expand?.();
@@ -892,10 +965,17 @@ export default function App({ auth }) {
       controller.signal,
     )
       .then((result) => {
-        if (!controller.signal.aborted) setState(result);
+        if (controller.signal.aborted) return;
+        if (!result.week_start || !result.today || !result.now ||
+            ![result.lessons, result.courses, result.deadlines, result.preparation, result.library].every(Array.isArray)) {
+          throw new Error('Неполное расписание');
+        }
+        setState(result);
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setError(e);
+        if (controller.signal.aborted) return;
+        if (e.status === 401 || e.status === 403) setState(null);
+        setError(e.status ? e : new Error('Нет связи с Lectro. Проверьте подключение и повторите попытку.'));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -930,11 +1010,13 @@ export default function App({ auth }) {
       target.scrollIntoView({ block: 'start' });
       scrolled.current = true;
     }
-    if (!rid || !auth || openedRef.current) return;
+    if (!rid || !auth || openedRef.current === rid) return;
     const record = () => {
-      if (openedRef.current) return;
-      openedRef.current = true;
-      request('/api/prep-open', auth, { key: deepKey, rid }).catch(() => {});
+      if (openedRef.current === rid) return;
+      openedRef.current = rid;
+      request('/api/prep-open', auth, { key: deepKey, rid }).catch(() => {
+        if (openedRef.current === rid) openedRef.current = null;
+      });
     };
     if (!('IntersectionObserver' in window)) {
       const r = target.getBoundingClientRect();
@@ -963,22 +1045,26 @@ export default function App({ auth }) {
       if (reminder) {
         if (result?.enabled !== data.enabled) throw new Error('Состояние не подтверждено');
         setState((current) => ({ ...current, class_reminders_enabled: result.enabled }));
-      }
+      } else if (result.ok !== true) throw new Error('Изменение не подтверждено');
       setToast({ message });
       refreshState();
     } catch (e) {
-      const failure = reminder && !e.status ? 'Не удалось подтвердить сохранение настройки.' : e.message;
-      setToast({ message: failure || 'Не удалось сохранить изменение.', bad: true });
-      // A lost response can follow a successful write. Re-read before enabling another click.
-      if (reminder || e.status === 409) refreshState();
+      const failure = e.status ? e.message : 'Ответ не получен. Проверяем, сохранилось ли изменение.';
+      setToast({ message: failure, bad: true });
+      // The write may have succeeded even when its response was lost.
+      refreshState();
     } finally {
       locked.current = false;
       setBusy(false);
     }
   };
+  const assemble = (key) => request('/api/study-sheet', auth, { key });
+  const calendarRequest = useCallback(
+    (action, data, signal) => request('/api/calendar-' + action, auth, data, signal),
+    [auth],
+  );
   const chooseLesson = (l) => {
     const d = dateOf(l.starts_at);
-    setTab('schedule');
     setDay(d);
     setOpen(l.key);
     jump.current = l.key;
@@ -988,6 +1074,8 @@ export default function App({ auth }) {
         ?.scrollIntoView({ block: 'center', behavior: reduced ? 'instant' : 'smooth' });
   };
   const focusDay = day || state?.today;
+  // Keep mounted controls and their drafts on transient background failures.
+  const stale = error && state && (!week || week === state.week_start) && (!error.status || error.status >= 500);
   return (
     <>
       <a className="skipLink" href="#mainContent">
@@ -995,11 +1083,19 @@ export default function App({ auth }) {
       </a>
       <Header tab={tab} go={go} state={state} reduced={reduced} />
       <main id="mainContent">
+        {stale && tab !== 'metrics' && (
+          <div className="wrap">
+            <p className="notice" role="alert">
+              Не удалось обновить расписание. Показываем последние загруженные данные.{' '}
+              <button className="textAction" onClick={refreshState}><RotateCw size={14} />Повторить</button>
+            </p>
+          </div>
+        )}
         {tab === 'metrics' ? (
           <div className="metricsSurface">
             <Analytics onSchedule={() => go('schedule')} />
           </div>
-        ) : error ? (
+        ) : error && !stale ? (
           <section className="wrap content feedback">
             <h1>Не удалось открыть расписание</h1>
             <p role="alert">{error.message || 'Проверьте соединение и повторите попытку.'}</p>
@@ -1017,6 +1113,7 @@ export default function App({ auth }) {
           <>
             <Hero state={state} go={go} chooseLesson={chooseLesson} reduced={reduced} />
             <Schedule
+              calendarRequest={calendarRequest}
               state={state}
               reduced={reduced}
               day={focusDay}
@@ -1031,6 +1128,8 @@ export default function App({ auth }) {
           </>
         ) : tab === 'prep' ? (
           <Prep
+            calendarRequest={calendarRequest}
+            assemble={assemble}
             state={state}
             go={go}
             save={save}
@@ -1041,7 +1140,7 @@ export default function App({ auth }) {
             deepKey={deepKey}
           />
         ) : tab === 'library' ? (
-          <Library state={state} go={go} />
+          <Library state={state} go={go} assemble={assemble} calendarRequest={calendarRequest} />
         ) : tab === 'deadlines' ? (
           <Deadlines state={state} reduced={reduced} />
         ) : (

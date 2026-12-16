@@ -25,6 +25,7 @@ services:
         required: false
     environment:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      LECTRO_GOOGLE_CLIENT_ID: ${LECTRO_GOOGLE_CLIENT_ID:-}
       LECTRO_DB: /app/data/lectro.sqlite3
     ports:
       - "127.0.0.1:8087:8080"

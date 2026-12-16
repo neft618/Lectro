@@ -18,6 +18,7 @@ from .materials import deadlines_for
 
 _SHEET = "https://docs.google.com/spreadsheets/d/1KhC6MmvjmeRA1uV54ZYmF5cb1FIWmhtbE8oh7OuB5CY"
 _GID = "1610240192"
+DEADLINES_URL = f"{_SHEET}/edit#gid={_GID}"
 _CSV_URL = f"{_SHEET}/export?format=csv&gid={_GID}"
 _BUNDLED_CHECKED_AT = "2026-12-04T19:48:39+03:00"
 _LIMIT = 2 * 1024 * 1024
@@ -29,6 +30,8 @@ _MONTH_NAMES = "января февраля марта апреля мая ию�
 _MONTH_HEADER = re.compile(r"([а-яё]+)\s+(\d{4})")
 _MARK = re.compile(r"^[^\w]*дедлайн\s*[:\-–—]?\s*", re.I)
 _WHEN = re.compile(r"(\d{1,2})\s+([а-яё]+)(?:\s+(\d{4})(?:\s*г\.?)?)?[\s,.]+(?:в\s+)?(\d{1,2}):(\d{2})\b", re.I)
+_NUMERIC_WHEN = re.compile(r"(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?[\s,]+(?:в\s+)?(\d{1,2}):(\d{2})\b", re.I)
+_CLASS_TIME = re.compile(r"\b\d{1,2}:\d{2}\s*[-–—]\s*\d{1,2}:\d{2}\b")
 _HOMEWORK = re.compile(r"(\d+)\s*(?:домашнее задание|домашка)\b(.*)", re.I)
 
 
@@ -38,6 +41,32 @@ def _title(line: str) -> str:
     if numbered:
         return f"Домашнее задание № {numbered[1]}{numbered[2]}"
     return clean[:1].upper() + clean[1:].lower() if clean.isupper() else clean
+
+
+def _due_at(value, period, row_index):
+    moment = _NUMERIC_WHEN.match(value)
+    if moment:
+        month = int(moment[2])
+    else:
+        moment = _WHEN.match(value)
+        if not moment or moment[2].casefold() not in _MONTH_NAMES:
+            raise ValueError(f"Не распознан срок задания в строке {row_index}")
+        month = _MONTH_NAMES.index(moment[2].casefold()) + 1
+    if moment[3]:
+        year = int(moment[3])
+    elif period and month == period[1]:
+        year = period[0]
+    else:
+        raise ValueError(f"Не определён год дедлайна в строке {row_index}")
+    return datetime(year, month, int(moment[1]), int(moment[4]), int(moment[5]), tzinfo=_MOSCOW)
+
+
+def _check_unfinished(course, lines, row_index):
+    # The same calendar also lists exams and class sessions, with no due date.
+    # Keep rejecting truncated assignments so they cannot erase a good snapshot.
+    if course and not (lines and (re.search(r"\bэкзамен\b", lines[0], re.I)
+                                  or any(_CLASS_TIME.search(s) for s in lines[:2]))):
+        raise ValueError(f"Для задания в строке {row_index} не указан срок")
 
 
 def _parse(csv_text: str, courses: set[str]) -> list[dict]:
@@ -52,37 +81,31 @@ def _parse(csv_text: str, courses: set[str]) -> list[dict]:
                 period = (int(heading[2]), _MONTHS.index(heading[1]) + 1)
                 continue
         for column, cell in enumerate(row[:7]):
+            course = None
             lines = []
             for raw in cell.splitlines():
                 line = raw.strip()
                 if not line:
                     continue
+                label = names.get(" ".join(line.split()).casefold())
+                if label:
+                    _check_unfinished(course, lines, row_index)
+                    course, lines = label, []
+                    continue
+                if course is None:
+                    continue
                 mark = _MARK.match(line)
                 if mark is None:
                     lines.append(line)
                     continue
-                course = names.get(" ".join(lines[0].split()).casefold()) if lines else None
-                if course is not None:
-                    moment = _WHEN.match(line, mark.end())
-                    if len(lines) < 2 or not moment or moment[2].casefold() not in _MONTH_NAMES:
-                        raise ValueError(f"Не распознан срок или заголовок задания в строке {row_index}")
-                    month = _MONTH_NAMES.index(moment[2].casefold()) + 1
-                    if moment[3]:
-                        year = int(moment[3])
-                    elif period and month == period[1]:
-                        year = period[0]
-                    else:
-                        raise ValueError(f"Не определён год дедлайна в строке {row_index}")
-                    due = datetime(year, month, int(moment[1]), int(moment[4]), int(moment[5]), tzinfo=_MOSCOW)
-                    title = _title(lines[1])
-                    if not title:
-                        raise ValueError(f"Отсутствует название задания в строке {row_index}")
-                    records.append({"course": course, "title": title, "due_at": due.isoformat(),
-                                    "source_url": f"{_SHEET}/edit#gid={_GID}&range={chr(65+column)}{row_index}"})
-                lines = []
-            # A known assignment with an incomplete deadline must not erase the previous snapshot.
-            if lines and " ".join(lines[0].split()).casefold() in names:
-                raise ValueError(f"Для задания в строке {row_index} не указан срок")
+                due = _due_at(line[mark.end():], period, row_index)
+                title = _title(lines[0]) if lines else ""
+                if not title:
+                    raise ValueError(f"Отсутствует название задания в строке {row_index}")
+                records.append({"course": course, "title": title, "due_at": due.isoformat(),
+                                "source_url": f"{DEADLINES_URL}&range={chr(65+column)}{row_index}"})
+                course, lines = None, []
+            _check_unfinished(course, lines, row_index)
     if not records:
         raise ValueError("В листе не найдено ни одного дедлайна с подтверждёнными предметом, датой и временем")
     return sorted(records, key=lambda x: (x["due_at"], x["course"], x["title"]))

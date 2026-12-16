@@ -469,20 +469,49 @@ class Store:
             """, (*params, _utc(now)))
             return next(iter(_lesson_dicts(rows)), None)
 
-    def missed_lectures(self, user_id: int) -> list[dict]:
+    def missed_lessons(self, user_id: int, *, lectures_only: bool = False) -> list[dict]:
+        # Some courses (notably Python) consist entirely of classes or seminars.
+        # Only lecture reminders depend on the lesson kind.
+        restriction = "AND l.kind='lecture'" if lectures_only else ""
         with self._lock:
             rows = self._db.execute(f"""SELECT {_LESSON_FIELDS}, NULL AS join_url, m.attended,
                 EXISTS (SELECT 1 FROM preparation_done d
                         WHERE d.user_id=s.user_id AND d.lesson_key=l.lesson_key) AS prepared
                 {_PERSONAL_SCOPE}
-                AND l.kind='lecture' AND m.attended=0 ORDER BY l.starts_at DESC, l.lesson_key
+                AND m.attended=0 {restriction} ORDER BY l.starts_at DESC, l.lesson_key
             """, (user_id,))
             return _lesson_dicts(rows)
 
-    def set_prepared(self, user_id: int, key: str, now: datetime) -> bool:
+    def missed_lectures(self, user_id: int) -> list[dict]:
+        return self.missed_lessons(user_id, lectures_only=True)
+
+    def study_lesson(self, user_id: int, key: str) -> dict | None:
+        """Only selected subjects and the student's own group. No meeting links."""
+        with self._lock:
+            row = self._db.execute(f"""SELECT {_LESSON_FIELDS}, s.group_id AS selected_group, m.attended
+                {_PERSONAL_SCOPE} AND l.lesson_key=?""", (user_id, key)).fetchone()
+            return dict(row) if row else None
+
+    def study_seminars(self, user_id: int) -> dict[str, dict]:
+        """Use the same first matching seminar as preparation reminders, even for past lessons."""
+        with self._lock:
+            rows = self._db.execute("""SELECT l.lesson_key, sem.starts_at, sem.group_id, sem.title
+                FROM lessons l JOIN subscriptions s ON s.course=l.course AND s.active=1
+                JOIN lessons sem ON sem.lesson_key=(
+                    SELECT c.lesson_key FROM lessons c
+                    WHERE c.active=1 AND c.course=l.course AND c.kind='seminar' AND c.starts_at>=l.ends_at
+                        AND (c.group_id IS NULL OR c.group_id=s.group_id)
+                    ORDER BY c.starts_at, (c.group_id IS NULL), c.lesson_key LIMIT 1)
+                WHERE l.active=1 AND s.user_id=? AND (l.group_id IS NULL OR l.group_id=s.group_id)
+                """, (user_id,))
+            return {k: {"starts_at": start, "group_id": group, "title": title}
+                    for k, start, group, title in rows}
+
+    def set_prepared(self, user_id: int, key: str, now: datetime, *, lectures_only: bool = True) -> bool:
+        restriction = "AND l.kind='lecture'" if lectures_only else ""
         with self._transaction() as db:
-            row = db.execute("SELECT 1 " + _PERSONAL_SCOPE + """
-                             AND l.lesson_key=? AND l.kind='lecture' AND m.attended=0""",
+            row = db.execute("SELECT 1 " + _PERSONAL_SCOPE + f"""
+                             AND l.lesson_key=? AND m.attended=0 {restriction}""",
                              (user_id, key)).fetchone()
             if row is None:
                 return False
