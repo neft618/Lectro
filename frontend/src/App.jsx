@@ -19,6 +19,7 @@ import SpotlightCard from './bits/SpotlightCard.jsx';
 import Disclosure from './Disclosure.jsx';
 import StudySheet from './StudySheet.jsx';
 import CalendarSync from './CalendarSync.jsx';
+import { QuizButton, QuizProvider } from './Quiz.jsx';
 import Orb from './Orb.jsx';
 import Analytics from './Analytics.jsx';
 import { readView, viewPath } from './navigation.js';
@@ -282,6 +283,7 @@ function Material({ data, fallback }) {
   if (missing) data = { ...data, links: fallback.links };
   return (
     <div className="materialBody">
+      {data.quiz && <QuizButton quiz={data.quiz} />}
       {missing && <p className="muted">Не удалось точно определить файлы занятия. Проверьте папку предмета.</p>}
       {data.bullets?.length > 0 && (
         <>
@@ -613,6 +615,7 @@ function Prep({ state, go, save, busy, deepRef, expanded, setExpanded, deepKey, 
                 <span>
                   <span className="smallDate">
                     {shortDate(l.starts_at)} · {kind(l)} · {l.prepared ? 'Подготовлено' : 'Пропуск'}
+                    {l.materials?.quiz && ' · Тренажёр'}
                   </span>
                   <strong>{term(l) || l.course}</strong>
                   {term(l) && <small>{l.course}</small>}
@@ -697,6 +700,7 @@ function Library({ state, go, assemble, calendarRequest }) {
                     <span>
                       <span className="smallDate">
                         {shortDate(dayTime(l.date))} · {l.bullets?.length ? 'Конспект' : 'Материалы'}
+                        {l.quiz && ' · Тренажёр'}
                       </span>
                       <strong>{l.title}</strong>
                       <small>{l.course}</small>
@@ -1063,6 +1067,10 @@ export default function App({ auth }) {
     (action, data, signal) => request('/api/calendar-' + action, auth, data, signal),
     [auth],
   );
+  const quizRequest = useCallback(
+    (action, data, signal) => request('/api/quiz-' + action, auth, data, signal),
+    [auth],
+  );
   const chooseLesson = (l) => {
     const d = dateOf(l.starts_at);
     setDay(d);
@@ -1077,7 +1085,7 @@ export default function App({ auth }) {
   // Keep mounted controls and their drafts on transient background failures.
   const stale = error && state && (!week || week === state.week_start) && (!error.status || error.status >= 500);
   return (
-    <>
+    <QuizProvider request={quizRequest}>
       <a className="skipLink" href="#mainContent">
         К содержанию
       </a>
@@ -1157,6 +1165,6 @@ export default function App({ auth }) {
       <AnimatePresence initial={false}>
         {toast && <SaveNotice key="save-notice" toast={toast} reduced={reduced} dismiss={() => setToast(null)} />}
       </AnimatePresence>
-    </>
+    </QuizProvider>
   );
 }

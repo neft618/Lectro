@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl
 from zoneinfo import ZoneInfo
 
-from . import google_calendar, google_docs
+from . import google_calendar, google_docs, quiz, quiz_provider
 from .deadlines import DEADLINES_URL, read_deadlines
 from .analytics import metrics, record_open
 from .lecture_links import enrich_lecture_materials
@@ -127,6 +127,7 @@ def state(store, user_id, query, now):
     next_lesson = store.next_lesson(user_id, now)
     items = result["lessons"] + missed + ([next_lesson] if next_lesson else [])
     library, links_checked_at = enrich_lecture_materials(store.path, selected, items, groups)
+    quiz.attach(user_id, library, items)
     if user_id is not None:
         seminars = store.study_seminars(user_id)
         for item in missed + library:
@@ -228,6 +229,11 @@ def application(env, start_response):
             payload = json_bytes(google_docs.connect(database(), body(env), datetime.now(timezone.utc)))
         elif method == "POST" and path == "/api/calendar-google":
             payload = json_bytes(google_calendar.connect(database(), body(env), datetime.now(timezone.utc)))
+        elif method == "POST" and path in quiz.ROUTES and quiz.enabled():
+            now = datetime.now(timezone.utc)
+            header = env.get("HTTP_AUTHORIZATION", "")
+            user = telegram_identity(header, os.getenv("TELEGRAM_BOT_TOKEN"), now) if header else None
+            payload = json_bytes(quiz.ROUTES[path](database(), user, body(env), now))
         elif method == "POST" and path in {
             "/api/subscription", "/api/attendance", "/api/prepared", "/api/prep-open", "/api/class-reminders",
             "/api/study-sheet", "/api/calendar-prepare", "/api/calendar-options",
@@ -239,7 +245,8 @@ def application(env, start_response):
             store.register_user(user)
         else:
             raise Problem(404, "Страница не найдена.")
-    except (Problem, google_docs.ExportError, google_calendar.CalendarError) as error:
+    except (Problem, google_docs.ExportError, google_calendar.CalendarError,
+            quiz.QuizError, quiz_provider.ProviderError) as error:
         status = error.status
         payload = json_bytes({"error": str(error)})
     except (sqlite3.Error, OSError):

@@ -13,6 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends tzdata \
     && useradd --system --uid 10001 --gid lectro --create-home lectro \
     && install -d -m 0700 -o lectro -g lectro /app/data
 WORKDIR /app
+RUN install -d -m 0700 -o lectro -g lectro /app/quiz-live /app/quiz-jobs
 COPY lectro /app/lectro
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
@@ -21,6 +22,14 @@ RUN pip install --no-cache-dir gunicorn==27.0.1
 COPY --from=frontend /ui/dist/ /app/lectro/static/
 USER lectro
 CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "2", "--threads", "4", "--timeout", "25", "lectro.web:application"]
+
+FROM base AS quiz-worker
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    poppler-utils tesseract-ocr tesseract-ocr-rus tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
+COPY scripts/build_quiz_bank.py scripts/quiz_worker.py /app/scripts/
+USER lectro
+CMD ["python", "-m", "scripts.quiz_worker"]
 
 FROM base AS bot
 USER lectro

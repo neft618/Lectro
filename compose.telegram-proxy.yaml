@@ -7,6 +7,13 @@ services:
       - default
       - telegram_proxy
 
+  quiz-worker:
+    environment:
+      LECTRO_QUIZ_PROXY: ${LECTRO_QUIZ_PROXY:-http://quanthustle-proxy:10808}
+    networks:
+      - default
+      - telegram_proxy
+
 networks:
   telegram_proxy:
     external: true

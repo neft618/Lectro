@@ -26,16 +26,59 @@ services:
     environment:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       LECTRO_GOOGLE_CLIENT_ID: ${LECTRO_GOOGLE_CLIENT_ID:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      LECTRO_QUIZ_BANK: /app/lectro/content/quiz_bank.json
+      LECTRO_QUIZ_LIVE_BANK: /app/quiz-live/quiz_bank.json
+      LECTRO_QUIZ_ENABLED: ${LECTRO_QUIZ_ENABLED:-1}
+      LECTRO_QUIZ_MODEL: ${LECTRO_QUIZ_MODEL:-gpt-6-luna}
       LECTRO_DB: /app/data/lectro.sqlite3
     ports:
       - "127.0.0.1:8087:8080"
     volumes:
       - lectro_data:/app/data
+      - quiz_live:/app/quiz-live:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).close()"]
       interval: 30s
       timeout: 5s
       retries: 3
 
+  quiz-worker:
+    profiles: [quiz]
+    build:
+      context: .
+      target: quiz-worker
+    init: true
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    env_file:
+      - path: ./.env-quiz
+        required: false
+    environment:
+      LECTRO_QUIZ_MODEL: ${LECTRO_QUIZ_MODEL:-gpt-6-luna}
+      LECTRO_QUIZ_ENABLED: ${LECTRO_QUIZ_ENABLED:-1}
+      LECTRO_QUIZ_LIVE_BANK: /app/quiz-live/quiz_bank.json
+      LECTRO_QUIZ_DAILY_REQUESTS: ${LECTRO_QUIZ_DAILY_REQUESTS:-40}
+    volumes:
+      - quiz_live:/app/quiz-live
+      - quiz_jobs:/app/quiz-jobs
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=96m
+    mem_limit: 768m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "python", "-m", "scripts.quiz_worker", "--health"]
+      interval: 60s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
 volumes:
   lectro_data:
+  quiz_live:
+  quiz_jobs:
